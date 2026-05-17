@@ -1,0 +1,27 @@
+[project]
+name = "scoutiq"
+version = "0.0.1"
+description = "A data-driven football scouting application and dynamic transfer recommendation engine."
+authors = [
+    { name = "Yiğit Ali Ergül" },
+    { name = "Ertan Tunç Türk" }
+]
+readme = "README.md"
+requires-python = ">=3.14"
+keywords = [
+    "Transfer Recommendation",
+    "Football Scouting",
+    "Data Analytics"
+]
+dependencies = [
+    "customtkinter>=5.2.2",
+    "rich>=15.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.6.0",
+    "pytest>=9.0.3",
+    "ruff>=0.15.13",
+    "ty>=0.0.37",
+]
