@@ -61,6 +61,16 @@ class DataHandler:
     def get_player_info(self, player_id: int) -> dict:
         """Get detailed information about a specific player."""
 
+    def update_player_info(self, player_id: int, updates: dict) -> None:
+        """Update information for a specific player."""
+
+    def save_dataset(self) -> None:
+        """Save the current player dataset back to the file."""
+
+    def __str__(self) -> str:
+        """Return a string representation of the DataHandler."""
+        return f"DataHandler(dataset_path={self.dataset_path}, players_count={len(self.players)}, is_loaded={bool(self.players)}, initialized={self._instance is not None})"  # noqa: E501
+
 
 if __name__ == "__main__":
     logging.basicConfig(
