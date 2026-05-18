@@ -3,11 +3,80 @@
 import csv
 import logging
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Final, Self
 
 from rich.logging import RichHandler
 
 logger = logging.getLogger(__name__)
+available_fields: Final = frozenset(
+    {
+        "NAME",
+        "SURNAME",
+        "AGE",
+        "POSITION",
+        "MARKET VALUE",
+        "FINISHING",
+        "DRIBBLING",
+        "FIRST TOUCH",
+        "HEADING",
+        "CORNERS",
+        "MARKING",
+        "CROSSING",
+        "PASSING",
+        "PENALTY TAKING",
+        "FREE KICK TAKING",
+        "TECHNIQUE",
+        "TACKLING",
+        "LONG SHOTS",
+        "LONG THROWS",
+        "AGGRESSION",
+        "BRAVERY",
+        "WORK RATE",
+        "DECISIONS",
+        "DETERMINATION",
+        "CONCENTRATION",
+        "LEADERSHIP",
+        "ANTICIPATION",
+        "FLAIR",
+        "POSITIONING",
+        "COMPOSURE",
+        "TEAMWORK",
+        "OFF THE BALL",
+        "VISION",
+        "AGILITY",
+        "STAMINA",
+        "BALANCE",
+        "STRENGTH",
+        "PACE",
+        "ACCELERATION",
+        "NATURAL FITNESS",
+        "JUMPING REACH",
+        "GOALKEEPING ABILITY",
+    }
+)
+
+valid_positions: Final = frozenset(
+    {
+        "GK",
+        "RB",
+        "CB",
+        "LB",
+        "RWB",
+        "LWB",
+        "CDM",
+        "CM",
+        "CAM",
+        "RM",
+        "LM",
+        "RW",
+        "LW",
+        "CF",
+        "ST",
+    }
+)
+
+MAX_VALUE: Final = 20
+MIN_VALUE: Final = 1
 
 
 class DataHandler:
@@ -57,6 +126,44 @@ class DataHandler:
 
     def filter_players(self, criteria: dict) -> list:
         """Filter players based on given criteria."""
+        if not criteria:
+            logger.info("No criteria provided for filtering. Returning all players.")
+            return self.players
+        if not set(criteria).issubset(available_fields):
+            logger.warning("Criteria fields are not recognized. Ignoring unrecognized fields.")
+            return self.players
+        if "POSITION" in criteria and criteria["POSITION"] not in valid_positions:
+            logger.warning(
+                "Invalid position provided: %s. Returning all players.", criteria["POSITION"]
+            )
+            return self.players
+        exact_match_fields = {"NAME", "SURNAME", "POSITION"}
+        unbounded_numeric_fields = {"AGE", "MARKET VALUE"}
+
+        # Validate that stat attributes are between 1 and 20
+        for key, value in criteria.items():
+            if key not in exact_match_fields and key not in unbounded_numeric_fields:  # noqa: SIM102
+                if not isinstance(value, (int, float)) or not (MIN_VALUE <= value <= MAX_VALUE):
+                    logger.warning(
+                        "Invalid value for %s: %s. Must be a number between 1 and 20. Returning all players.",  # noqa: E501
+                        key,
+                        value,
+                    )
+                    return self.players
+        filtered_players = [
+            player
+            for player in self.players
+            if all(
+                player.get(key) == value
+                if key in exact_match_fields
+                else player.get(key) is not None and player.get(key) >= value
+                for key, value in criteria.items()
+            )
+        ]
+        logger.info(
+            "Filtered players count: %s based on criteria: %s", len(filtered_players), criteria
+        )
+        return filtered_players
 
     def get_player_info(self, player_id: int) -> dict:
         """Get detailed information about a specific player."""
