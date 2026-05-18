@@ -21,7 +21,7 @@ jobs:
             - name: Install dependencies
               run: |
                   python -m pip install --upgrade pip
-                  pip install "pytest>=9.0.3" "ruff>=0.15.13" "ty>=0.0.37"
+                  pip install "pytest>=9.0.3" "ruff>=0.15.13" "ty>=0.0.37" "rich>=15.0.0"
 
             - name: Run ruff (formatting)
               run: ruff format --check .
