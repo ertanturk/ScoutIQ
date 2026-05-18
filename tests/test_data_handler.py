@@ -32,7 +32,7 @@ def test_load_dataset_success(mock_open_file: MagicMock, mock_exists: MagicMock)
     # Check data integrity based on the new headers
     assert manager.players[0]["NAME"] == "Fran"
     assert manager.players[0]["SURNAME"] == "Rosales"
-    assert manager.playerIndex[2]["AGE"] == "22"
+    assert manager.playerIndex[2]["AGE"] == 22
 
 
 @patch("pathlib.Path.exists")
@@ -213,3 +213,167 @@ def test_filter_players_unbounded_fields_allowed() -> None:
 
     assert len(result) == 1
     assert result[0]["NAME"] == "Fran"
+
+
+def test_update_player_info_success() -> None:
+    """Test successful player update with mixed valid fields."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "NAME": "Fran", "POSITION": "RB", "AGE": 31, "FINISHING": 15}
+    manager.players = [player_data]
+    manager.playerIndex = {1: player_data}
+
+    updates = {"POSITION": "CB", "AGE": 32, "FINISHING": 18}
+    returned_updates, player_id = manager.update_player_info(1, updates)
+
+    assert returned_updates == updates
+    assert player_id == 1
+    # Verify the values were updated in the index
+    assert manager.playerIndex[1]["POSITION"] == "CB"
+    assert manager.playerIndex[1]["AGE"] == 32
+    assert manager.playerIndex[1]["FINISHING"] == 18
+    # Verify changes reflected in the players list due to shared reference
+    assert manager.players[0]["FINISHING"] == 18
+
+
+def test_update_player_info_player_not_found(caplog: pytest.LogCaptureFixture) -> None:
+    """Test updating a player ID that does not exist in the index."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    manager.playerIndex = {}
+
+    with caplog.at_level(logging.ERROR):
+        returned_updates, player_id = manager.update_player_info(999, {"AGE": 25})
+
+    assert returned_updates == {}
+    assert player_id == 999
+    assert "Player ID 999 not found. Cannot update." in caplog.text
+
+
+def test_update_player_info_unrecognized_fields(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that updates fail entirely if an unrecognized field name is present."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "NAME": "Fran"}
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.WARNING):
+        returned_updates, player_id = manager.update_player_info(1, {"NOT_A_REAL_FIELD": 10})
+
+    assert returned_updates == {}
+    assert "Update fields are not recognized" in caplog.text
+    assert "NOT_A_REAL_FIELD" not in manager.playerIndex[1]
+
+
+def test_update_player_info_invalid_position(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that updates fail if an invalid position string is provided."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "POSITION": "RB"}
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.WARNING):
+        returned_updates, player_id = manager.update_player_info(1, {"POSITION": "QUARTERBACK"})
+
+    assert returned_updates == {}
+    assert "Invalid position provided in updates" in caplog.text
+    assert manager.playerIndex[1]["POSITION"] == "RB"  # Value should remain unchanged
+
+
+def test_update_player_info_invalid_stat_value_high(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that a stat attribute value above 20 aborts the update."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "FINISHING": 15}
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.WARNING):
+        returned_updates, _ = manager.update_player_info(1, {"FINISHING": 25})
+
+    assert returned_updates == {}
+    assert "Must be a number between 1 and 20" in caplog.text
+    assert manager.playerIndex[1]["FINISHING"] == 15
+
+
+def test_update_player_info_invalid_stat_value_low(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that a stat attribute value below 1 aborts the update."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "FINISHING": 15}
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.WARNING):
+        returned_updates, _ = manager.update_player_info(1, {"FINISHING": 0})
+
+    assert returned_updates == {}
+    assert manager.playerIndex[1]["FINISHING"] == 15
+
+
+def test_update_player_info_invalid_stat_type(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that a non-integer stat attribute type aborts the update."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "FINISHING": 15}
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.WARNING):
+        returned_updates, _ = manager.update_player_info(1, {"FINISHING": "eighteen"})
+
+    assert returned_updates == {}
+    assert manager.playerIndex[1]["FINISHING"] == 15
+
+
+def test_update_player_info_unbounded_fields_exempt() -> None:
+    """Test that AGE and MARKET VALUE values are exempt from the 1-20 value restrictions."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "AGE": 31, "MARKET VALUE": 113255026}
+    manager.playerIndex = {1: player_data}
+
+    updates = {"AGE": 42, "MARKET VALUE": 150000000}
+    returned_updates, player_id = manager.update_player_info(1, updates)
+
+    assert returned_updates == updates
+    assert manager.playerIndex[1]["AGE"] == 42
+    assert manager.playerIndex[1]["MARKET VALUE"] == 150000000
+
+
+@patch("pathlib.Path.open", new_callable=mock_open)
+def test_save_dataset_success(mock_open_file: MagicMock) -> None:
+    """Test that dataset saves successfully and applies batch updates."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "NAME": "Fran", "AGE": 31, "POSITION": "RB"}
+    manager.players = [player_data]
+    manager.playerIndex = {1: player_data}
+
+    # Batch updates to apply at save time
+    all_updates = {1: {"AGE": 32, "POSITION": "CB"}}
+
+    manager.save_dataset(all_updates)
+
+    # Verify file was opened for writing
+    mock_open_file.assert_called_once_with(mode="w", encoding="utf-8", newline="")
+
+    # Verify that data inside the manager was updated
+    assert manager.playerIndex[1]["AGE"] == 32
+    assert manager.playerIndex[1]["POSITION"] == "CB"
+
+
+@patch("pathlib.Path.open", side_effect=OSError)
+def test_save_dataset_file_error(
+    mock_open_file: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that an OSError during save is caught and logged."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    player_data = {"ID": 1, "NAME": "Fran"}
+    manager.players = [player_data]
+    manager.playerIndex = {1: player_data}
+
+    with caplog.at_level(logging.ERROR):
+        manager.save_dataset({})
+
+    assert "File error while saving dataset." in caplog.text
+
+
+def test_save_dataset_empty_players(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that saving is skipped with a warning if there are no players."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    manager.players = []
+    manager.playerIndex = {}
+
+    with caplog.at_level(logging.WARNING):
+        manager.save_dataset({})
+
+    assert "No player data available to save." in caplog.text

@@ -8,7 +8,7 @@ from typing import Any, Final, Self
 from rich.logging import RichHandler
 
 logger = logging.getLogger(__name__)
-available_fields: Final = frozenset(
+AVAILABLE_FIELDS: Final = frozenset(
     {
         "NAME",
         "SURNAME",
@@ -55,7 +55,7 @@ available_fields: Final = frozenset(
     }
 )
 
-valid_positions: Final = frozenset(
+VALID_POSITIONS: Final = frozenset(
     {
         "GK",
         "RB",
@@ -77,6 +77,8 @@ valid_positions: Final = frozenset(
 
 MAX_VALUE: Final = 20
 MIN_VALUE: Final = 1
+EXACT_MATCH_FIELDS: Final = frozenset({"NAME", "SURNAME", "POSITION"})
+UNBOUNDED_NUMERIC_FIELDS: Final = frozenset({"AGE", "MARKET VALUE"})
 
 
 class DataHandler:
@@ -110,6 +112,14 @@ class DataHandler:
                         new_index = {}
                         for row in reader:
                             player_id = int(row["ID"])
+                            row["ID"] = player_id
+                            for key in row:
+                                if key not in EXACT_MATCH_FIELDS and key not in {  # noqa: SIM102
+                                    "ID",
+                                    "PLAYER IMAGE",
+                                }:
+                                    if row[key]:
+                                        row[key] = int(row[key])
                             new_players.append(row)
                             new_index[player_id] = row
                         self.players.extend(new_players)
@@ -129,21 +139,19 @@ class DataHandler:
         if not criteria:
             logger.info("No criteria provided for filtering. Returning all players.")
             return self.players
-        if not set(criteria).issubset(available_fields):
+        if not set(criteria).issubset(AVAILABLE_FIELDS):
             logger.warning("Criteria fields are not recognized. Ignoring unrecognized fields.")
             return self.players
-        if "POSITION" in criteria and criteria["POSITION"] not in valid_positions:
+        if "POSITION" in criteria and criteria["POSITION"] not in VALID_POSITIONS:
             logger.warning(
                 "Invalid position provided: %s. Returning all players.", criteria["POSITION"]
             )
             return self.players
-        exact_match_fields = {"NAME", "SURNAME", "POSITION"}
-        unbounded_numeric_fields = {"AGE", "MARKET VALUE"}
 
         # Validate that stat attributes are between 1 and 20
         for key, value in criteria.items():
-            if key not in exact_match_fields and key not in unbounded_numeric_fields:  # noqa: SIM102
-                if not isinstance(value, (int, float)) or not (MIN_VALUE <= value <= MAX_VALUE):
+            if key not in EXACT_MATCH_FIELDS and key not in UNBOUNDED_NUMERIC_FIELDS:  # noqa: SIM102
+                if not isinstance(value, int) or not (MIN_VALUE <= value <= MAX_VALUE):
                     logger.warning(
                         "Invalid value for %s: %s. Must be a number between 1 and 20. Returning all players.",  # noqa: E501
                         key,
@@ -155,7 +163,7 @@ class DataHandler:
             for player in self.players
             if all(
                 player.get(key) == value
-                if key in exact_match_fields
+                if key in EXACT_MATCH_FIELDS
                 else player.get(key) is not None and player.get(key) >= value
                 for key, value in criteria.items()
             )
@@ -167,12 +175,57 @@ class DataHandler:
 
     def get_player_info(self, player_id: int) -> dict:
         """Get detailed information about a specific player."""
+        return self.playerIndex.get(player_id, {})
 
-    def update_player_info(self, player_id: int, updates: dict) -> None:
+    def update_player_info(self, player_id: int, updates: dict) -> tuple[dict, int]:
         """Update information for a specific player."""
+        if player_id not in self.playerIndex:
+            logger.error("Player ID %s not found. Cannot update.", player_id)
+            return {}, player_id
+        if not set(updates).issubset(AVAILABLE_FIELDS):
+            logger.warning("Update fields are not recognized. Ignoring unrecognized fields.")
+            return {}, player_id
+        if "POSITION" in updates and updates["POSITION"] not in VALID_POSITIONS:
+            logger.warning(
+                "Invalid position provided in updates: %s. Update aborted.", updates["POSITION"]
+            )
+            return {}, player_id
+        for key, value in updates.items():
+            if key not in EXACT_MATCH_FIELDS and key not in UNBOUNDED_NUMERIC_FIELDS:  # noqa: SIM102
+                if not isinstance(value, int) or not (MIN_VALUE <= value <= MAX_VALUE):
+                    logger.warning(
+                        "Invalid value for %s in updates: %s. Must be a number between 1 and 20. Update aborted.",  # noqa: E501
+                        key,
+                        value,
+                    )
+                    return {}, player_id
+        player = self.playerIndex[player_id]
+        player.update(updates)
+        return updates, player_id
 
-    def save_dataset(self) -> None:
-        """Save the current player dataset back to the file."""
+    def save_dataset(self, updates: dict) -> None:
+        """Save the current player dataset back to the file after applying all updates."""
+        for player_id, changes in updates.items():
+            if player_id in self.playerIndex:
+                self.playerIndex[player_id].update(changes)
+            else:
+                logger.warning("Player ID %s in updates not found in dataset. Skipping.", player_id)
+
+        if not self.players:
+            logger.warning("No player data available to save.")
+            return
+
+        dataset_path = Path(self.dataset_path)
+        fieldnames = list(self.players[0].keys())
+
+        try:
+            with dataset_path.open(mode="w", encoding="utf-8", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(self.players)
+            logger.info("Successfully saved %s players to dataset.", len(self.players))
+        except OSError:
+            logger.exception("File error while saving dataset.")
 
     def __str__(self) -> str:
         """Return a string representation of the DataHandler."""

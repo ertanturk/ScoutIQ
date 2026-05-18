@@ -42,7 +42,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["ARG001", "PLR2004", "E501"]
+"tests/**/*.py" = ["ARG001", "PLR2004", "E501", "RUF059"]
 
 [tool.ruff.lint.flake8-annotations]
 allow-star-arg-any = false
