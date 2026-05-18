@@ -31,10 +31,15 @@ select = ["ALL"]
 ignore = [
     "D203",
     "D107",
+    "S101",
+    "TC002",
     "D213",
     "COM812",
     "ISC001",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["ARG001", "PLR2004", "E501"]
 
 [tool.ruff.lint.flake8-annotations]
 allow-star-arg-any = false

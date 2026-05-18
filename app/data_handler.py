@@ -57,11 +57,9 @@ class DataHandler:
 
     def filter_players(self, criteria: dict) -> list:
         """Filter players based on given criteria."""
-        pass
 
     def get_player_info(self, player_id: int) -> dict:
         """Get detailed information about a specific player."""
-        pass
 
 
 if __name__ == "__main__":
