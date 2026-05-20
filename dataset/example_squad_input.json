@@ -1,0 +1,30 @@
+{
+    "tactic": [
+        "GK",
+        "RB",
+        "CB",
+        "CB",
+        "LB",
+        "CDM",
+        "CM",
+        "CM",
+        "RW",
+        "ST",
+        "LW"
+    ],
+    "players": [
+        "Alisson Becker",
+        "Virgil Van Dijk",
+        "Mohamed Salah",
+        "Trent Alexander-Arnold",
+        "Andrew Robertson",
+        "Alexis Mac Allister",
+        "Dominik Szoboszlai",
+        "Wataru Endo",
+        "Luis Diaz",
+        "Darwin Nunez",
+        "Ibrahima Konate",
+        "Cody Gakpo",
+        "Diogo Jota"
+    ]
+}

@@ -99,6 +99,7 @@ class DataHandler:
         self.dataset_path = dataset_path
         self.players = []
         self.playerIndex = {}
+        self.playerNameIndex = {}
 
     def load_dataset(self) -> None:
         """Load the player dataset from the specified path."""
@@ -109,10 +110,14 @@ class DataHandler:
                     with dataset_path.open(encoding="utf-8") as file:
                         reader = csv.DictReader(file)
                         new_players = []
-                        new_index = {}
+                        id_index = {}
+                        name_index = {}
                         for row in reader:
                             player_id = int(row["ID"])
                             row["ID"] = player_id
+                            row["NAME"] = row["NAME"].strip()
+                            row["SURNAME"] = row["SURNAME"].strip()
+                            player_name_key = f"{row['NAME']} {row['SURNAME']}"
                             for key in row:
                                 if key not in EXACT_MATCH_FIELDS and key not in {  # noqa: SIM102
                                     "ID",
@@ -121,9 +126,11 @@ class DataHandler:
                                     if row[key]:
                                         row[key] = int(row[key])
                             new_players.append(row)
-                            new_index[player_id] = row
+                            id_index[player_id] = row
+                            name_index[player_name_key] = row
                         self.players.extend(new_players)
-                        self.playerIndex.update(new_index)
+                        self.playerIndex.update(id_index)
+                        self.playerNameIndex.update(name_index)
                     logger.info("Loaded %s players from dataset.", len(self.players))
                 except ValueError, KeyError:
                     logger.exception("Data format error while loading dataset.")
@@ -143,9 +150,7 @@ class DataHandler:
             logger.warning("Criteria fields are not recognized. Ignoring unrecognized fields.")
             return self.players
         if "POSITION" in criteria and criteria["POSITION"] not in VALID_POSITIONS:
-            logger.warning(
-                "Invalid position provided: %s. Returning all players.", criteria["POSITION"]
-            )
+            logger.warning("Invalid position provided: %s. Returning all players.", criteria["POSITION"])
             return self.players
 
         # Validate that stat attributes are between 1 and 20
@@ -153,7 +158,7 @@ class DataHandler:
             if key not in EXACT_MATCH_FIELDS and key not in UNBOUNDED_NUMERIC_FIELDS:  # noqa: SIM102
                 if not isinstance(value, int) or not (MIN_VALUE <= value <= MAX_VALUE):
                     logger.warning(
-                        "Invalid value for %s: %s. Must be a number between 1 and 20. Returning all players.",  # noqa: E501
+                        "Invalid value for %s: %s. Must be a number between 1 and 20. Returning all players.",
                         key,
                         value,
                     )
@@ -168,9 +173,7 @@ class DataHandler:
                 for key, value in criteria.items()
             )
         ]
-        logger.info(
-            "Filtered players count: %s based on criteria: %s", len(filtered_players), criteria
-        )
+        logger.info("Filtered players count: %s based on criteria: %s", len(filtered_players), criteria)
         return filtered_players
 
     def get_player_info(self, player_id: int) -> dict:
@@ -186,15 +189,13 @@ class DataHandler:
             logger.warning("Update fields are not recognized. Ignoring unrecognized fields.")
             return {}, player_id
         if "POSITION" in updates and updates["POSITION"] not in VALID_POSITIONS:
-            logger.warning(
-                "Invalid position provided in updates: %s. Update aborted.", updates["POSITION"]
-            )
+            logger.warning("Invalid position provided in updates: %s. Update aborted.", updates["POSITION"])
             return {}, player_id
         for key, value in updates.items():
             if key not in EXACT_MATCH_FIELDS and key not in UNBOUNDED_NUMERIC_FIELDS:  # noqa: SIM102
                 if not isinstance(value, int) or not (MIN_VALUE <= value <= MAX_VALUE):
                     logger.warning(
-                        "Invalid value for %s in updates: %s. Must be a number between 1 and 20. Update aborted.",  # noqa: E501
+                        "Invalid value for %s in updates: %s. Must be a number between 1 and 20. Update aborted.",
                         key,
                         value,
                     )
