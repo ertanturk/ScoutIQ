@@ -8,6 +8,15 @@ from typing import Final
 from rich.logging import RichHandler
 
 from .data_handler import VALID_POSITIONS, DataHandler
+from .exceptions import (
+    SquadFileNotFoundError,
+    SquadFileParseError,
+    SquadFileReadError,
+    SquadFileTypeError,
+    SquadFileValidationError,
+    SquadPathNotFileError,
+    SquadPresetNotFoundError,
+)
 from .squad_selecting import TACTIC_TEMPLATES
 
 logger = logging.getLogger(__name__)
@@ -27,76 +36,91 @@ class SquadLoader:
         """Check if the squad file exists."""
         if not self.squad_file.exists():
             logger.error("Squad file does not exist: %s", self.squad_path)
-            return False
+            raise SquadFileNotFoundError(f"Squad file does not exist: {self.squad_path}")
         if not self.squad_file.is_file():
             logger.error("Squad path is not a file: %s", self.squad_path)
-            return False
+            raise SquadPathNotFileError(f"Squad path is not a file: {self.squad_path}")
         return True
 
-    def validate_and_parse_squad_file(self) -> dict | None:  # noqa: C901, PLR0912
+    def validate_and_parse_squad_file(self) -> dict:  # noqa: C901, PLR0912
         """Check if the squad file has a valid JSON format and resolve presets."""
-        result = None
-        if not self.check_squad_file_exist():
-            return result
+        self.check_squad_file_exist()
         if self.squad_file.suffix != ".json":
             logger.error("Squad file is not a JSON file: %s", self.squad_path)
-            return result
+            raise SquadFileTypeError(f"Squad file is not a JSON file: {self.squad_path}")
         try:
             with self.squad_file.open(encoding="utf-8") as file:
                 squad_data = json.load(file)
-                if not isinstance(squad_data, dict):
-                    logger.error("Validation failed: Root JSON structure must be an object {}.")
-                    return result
-                if set(squad_data.keys()) != ALLOWED_KEYS:
-                    logger.error(
-                        "Validation failed: JSON must contain exactly %s. Found: %s",
-                        ALLOWED_KEYS,
-                        set(squad_data.keys()),
-                    )
-                    return result
-                if isinstance(squad_data.get("tactic"), str):
-                    preset = squad_data["tactic"]
-                    if preset in TACTIC_TEMPLATES:
-                        squad_data["tactic"] = TACTIC_TEMPLATES[preset]
-                        logger.info("Translated preset '%s' to positional list.", preset)
-                    else:
-                        logger.error(
-                            "Validation failed: '%s' is not a valid tactic preset. Available presets: %s",
-                            preset,
-                            list(TACTIC_TEMPLATES.keys()),
-                        )
-                        return result
-                if not isinstance(squad_data.get("tactic"), list) or not all(
-                    isinstance(pos, str) for pos in squad_data["tactic"]
-                ):
-                    logger.error("Validation failed: 'tactic' must be a list of positions or a valid preset string.")
-                elif not set(squad_data["tactic"]).issubset(VALID_POSITIONS):
-                    invalid_slots = set(squad_data["tactic"]) - VALID_POSITIONS
-                    logger.error(
-                        "Validation failed: 'tactic' contains invalid position labels: %s. Valid positions are: %s",
-                        invalid_slots,
-                        VALID_POSITIONS,
-                    )
-                elif len(squad_data["tactic"]) > MAX_POSITIONS:
-                    logger.error(
-                        "Validation failed: 'tactic' cannot contain more than %d positions. Found: %d",
-                        MAX_POSITIONS,
-                        len(squad_data["tactic"]),
-                    )
-                elif squad_data["tactic"].count("GK") != 1:
-                    logger.error("Validation failed: 'tactic' configuration must include exactly one 'GK'.")
-                elif not isinstance(squad_data.get("players"), list) or not all(
-                    isinstance(name, str) for name in squad_data["players"]
-                ):
-                    logger.error("Validation failed: 'players' must be a list containing text player names only.")
-                else:
-                    logger.info("File passed layout verification successfully.")
-                    result = squad_data
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
             logger.exception("Squad file is not a valid JSON")
-        except OSError:
+            raise SquadFileParseError("Squad file is not a valid JSON") from exc
+        except OSError as exc:
             logger.exception("Error reading squad file.")
-        return result
+            raise SquadFileReadError("Error reading squad file.") from exc
+
+        if not isinstance(squad_data, dict):
+            logger.error("Validation failed: Root JSON structure must be an object {}.")
+            raise SquadFileValidationError("Validation failed: Root JSON structure must be an object {}.")
+        if set(squad_data.keys()) != ALLOWED_KEYS:
+            logger.error(
+                "Validation failed: JSON must contain exactly %s. Found: %s",
+                ALLOWED_KEYS,
+                set(squad_data.keys()),
+            )
+            raise SquadFileValidationError(
+                f"Validation failed: JSON must contain exactly {ALLOWED_KEYS}. Found: {set(squad_data.keys())}"
+            )
+        if isinstance(squad_data.get("tactic"), str):
+            preset = squad_data["tactic"]
+            if preset in TACTIC_TEMPLATES:
+                squad_data["tactic"] = TACTIC_TEMPLATES[preset]
+                logger.info("Translated preset '%s' to positional list.", preset)
+            else:
+                logger.error(
+                    "Validation failed: '%s' is not a valid tactic preset. Available presets: %s",
+                    preset,
+                    list(TACTIC_TEMPLATES.keys()),
+                )
+                raise SquadPresetNotFoundError(f"Validation failed: '{preset}' is not a valid tactic preset.")
+        if not isinstance(squad_data.get("tactic"), list) or not all(
+            isinstance(pos, str) for pos in squad_data["tactic"]
+        ):
+            logger.error("Validation failed: 'tactic' must be a list of positions or a valid preset string.")
+            raise SquadFileValidationError(
+                "Validation failed: 'tactic' must be a list of positions or a valid preset string."
+            )
+        if not set(squad_data["tactic"]).issubset(VALID_POSITIONS):
+            invalid_slots = set(squad_data["tactic"]) - VALID_POSITIONS
+            logger.error(
+                "Validation failed: 'tactic' contains invalid position labels: %s. Valid positions are: %s",
+                invalid_slots,
+                VALID_POSITIONS,
+            )
+            raise SquadFileValidationError(
+                f"Validation failed: 'tactic' contains invalid position labels: {invalid_slots}."
+            )
+        if len(squad_data["tactic"]) > MAX_POSITIONS:
+            logger.error(
+                "Validation failed: 'tactic' cannot contain more than %d positions. Found: %d",
+                MAX_POSITIONS,
+                len(squad_data["tactic"]),
+            )
+            raise SquadFileValidationError(
+                f"Validation failed: 'tactic' cannot contain more than {MAX_POSITIONS} positions."
+            )
+        if squad_data["tactic"].count("GK") != 1:
+            logger.error("Validation failed: 'tactic' configuration must include exactly one 'GK'.")
+            raise SquadFileValidationError("Validation failed: 'tactic' configuration must include exactly one 'GK'.")
+        if not isinstance(squad_data.get("players"), list) or not all(
+            isinstance(name, str) for name in squad_data["players"]
+        ):
+            logger.error("Validation failed: 'players' must be a list containing text player names only.")
+            raise SquadFileValidationError(
+                "Validation failed: 'players' must be a list containing text player names only."
+            )
+
+        logger.info("File passed layout verification successfully.")
+        return squad_data
 
     def load_squad(self, data_handler: DataHandler, validated_data: dict) -> dict:
         """Load the squad data and resolve player names to their full profiles."""

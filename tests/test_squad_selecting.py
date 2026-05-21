@@ -9,7 +9,20 @@ from unittest.mock import patch
 import pytest
 
 from app.data_handler import DataHandler
+from app.exceptions import (
+    PlayerNotFoundError,
+    SquadAssignmentError,
+    SquadSaveError,
+    TacticValidationError,
+    TemplateNotFoundError,
+)
 from app.squad_selecting import MAX_SQUAD_SIZE, TACTIC_TEMPLATES, SquadSelector
+
+
+@pytest.fixture(autouse=True)
+def reset_singleton() -> None:
+    """Reset the DataHandler singleton before each test runs."""
+    DataHandler._instance = None  # noqa: SLF001
 
 
 def make_selector(player_index: dict[str, dict[str, Any]]) -> SquadSelector:
@@ -21,49 +34,37 @@ def make_selector(player_index: dict[str, dict[str, Any]]) -> SquadSelector:
     return SquadSelector(data_handler)
 
 
-def test_set_tactic_empty(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject empty tactic definitions."""
+def test_set_tactic_empty() -> None:
+    """Raise an error for empty tactic definitions."""
     selector = make_selector({})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.set_tactic([])
-
-    assert result is False
-    assert "Tactic list cannot be empty." in caplog.text
+    with pytest.raises(TacticValidationError):
+        selector.set_tactic([])
 
 
-def test_set_tactic_too_many_positions(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactics that exceed the max squad size."""
+def test_set_tactic_too_many_positions() -> None:
+    """Raise an error when tactics exceed the max squad size."""
     selector = make_selector({})
     positions = ["GK"] + ["CB"] * MAX_SQUAD_SIZE
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.set_tactic(positions)
-
-    assert result is False
-    assert "Tactic configuration exceeds maximum size" in caplog.text
+    with pytest.raises(TacticValidationError):
+        selector.set_tactic(positions)
 
 
-def test_set_tactic_invalid_positions(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactics containing invalid position labels."""
+def test_set_tactic_invalid_positions() -> None:
+    """Raise an error when tactics contain invalid position labels."""
     selector = make_selector({})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.set_tactic(["GK", "INVALID"])
-
-    assert result is False
-    assert "Invalid position labels detected" in caplog.text
+    with pytest.raises(TacticValidationError):
+        selector.set_tactic(["GK", "INVALID"])
 
 
-def test_set_tactic_missing_gk(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactics that do not contain a goalkeeper slot."""
+def test_set_tactic_missing_gk() -> None:
+    """Raise an error when tactics do not contain exactly one goalkeeper."""
     selector = make_selector({})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.set_tactic(["CB", "ST"])
-
-    assert result is False
-    assert "Configuration must include exactly one 'GK'" in caplog.text
+    with pytest.raises(TacticValidationError):
+        selector.set_tactic(["CB", "ST"])
 
 
 def test_set_tactic_success(caplog: pytest.LogCaptureFixture) -> None:
@@ -80,15 +81,12 @@ def test_set_tactic_success(caplog: pytest.LogCaptureFixture) -> None:
     assert "Tactic layout locked" in caplog.text
 
 
-def test_set_tactic_from_template_invalid(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject requests for unknown formation templates."""
+def test_set_tactic_from_template_invalid() -> None:
+    """Raise an error for unknown formation templates."""
     selector = make_selector({})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.set_tactic_from_template("invalid-template")
-
-    assert result is False
-    assert "Template 'invalid-template' not found." in caplog.text
+    with pytest.raises(TemplateNotFoundError):
+        selector.set_tactic_from_template("invalid-template")
 
 
 @pytest.mark.parametrize("template_name, expected", list(TACTIC_TEMPLATES.items()))  # noqa: PT006
@@ -132,65 +130,51 @@ def test_get_available_slots_for_position_tracks_filled_slots() -> None:
     assert selector.get_available_slots_for_position("CB") == [2]
 
 
-def test_assign_player_to_slot_without_tactic(caplog: pytest.LogCaptureFixture) -> None:
-    """Block assignments when no tactic has been set."""
+def test_assign_player_to_slot_without_tactic() -> None:
+    """Raise an error when assigning without a tactic."""
     selector = make_selector({"John Doe": {"POSITION": "GK"}})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.assign_player_to_slot(0, "John", "Doe")
-
-    assert result is False
-    assert "Select a valid tactic layout first" in caplog.text
+    with pytest.raises(SquadAssignmentError):
+        selector.assign_player_to_slot(0, "John", "Doe")
 
 
-def test_assign_player_to_slot_invalid_index(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject assignments to non-existent slot indices."""
+def test_assign_player_to_slot_invalid_index() -> None:
+    """Raise an error when assigning to a non-existent slot index."""
     selector = make_selector({"John Doe": {"POSITION": "GK"}})
     selector.set_tactic(["GK"])
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.assign_player_to_slot(5, "John", "Doe")
-
-    assert result is False
-    assert "Invalid slot index" in caplog.text
+    with pytest.raises(SquadAssignmentError):
+        selector.assign_player_to_slot(5, "John", "Doe")
 
 
-def test_assign_player_to_slot_player_missing(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject assignments for players missing in the registry."""
+def test_assign_player_to_slot_player_missing() -> None:
+    """Raise an error when the player is missing from the registry."""
     selector = make_selector({})
     selector.set_tactic(["GK"])
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.assign_player_to_slot(0, "John", "Doe")
-
-    assert result is False
-    assert "not found in database registry" in caplog.text
+    with pytest.raises(PlayerNotFoundError):
+        selector.assign_player_to_slot(0, "John", "Doe")
 
 
-def test_assign_player_to_slot_position_mismatch(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject assignments when the player position mismatches the slot."""
+def test_assign_player_to_slot_position_mismatch() -> None:
+    """Raise an error when the player position mismatches the slot."""
     selector = make_selector({"John Doe": {"POSITION": "CB"}})
     selector.set_tactic(["GK"])
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.assign_player_to_slot(0, "John", "Doe")
-
-    assert result is False
-    assert "Slot assignment blocked" in caplog.text
+    with pytest.raises(SquadAssignmentError):
+        selector.assign_player_to_slot(0, "John", "Doe")
 
 
-def test_assign_player_to_slot_duplicate_player(caplog: pytest.LogCaptureFixture) -> None:
-    """Block duplicate assignments of the same player across slots."""
+def test_assign_player_to_slot_duplicate_player() -> None:
+    """Raise an error when assigning a duplicate player to another slot."""
     selector = make_selector({"John Doe": {"POSITION": "CB"}})
     selector.set_tactic(["GK", "CB", "CB"])
 
     assert selector.assign_player_to_slot(1, "John", "Doe") is True
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.assign_player_to_slot(2, "John", "Doe")
+    with pytest.raises(SquadAssignmentError):
+        selector.assign_player_to_slot(2, "John", "Doe")
 
-    assert result is False
-    assert "already assigned to another slot" in caplog.text
     assert selector.assigned_players == [None, "John Doe", None]
 
 
@@ -248,27 +232,21 @@ def test_get_squad_state_returns_metadata() -> None:
     ]
 
 
-def test_save_squad_to_json_no_tactic(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject saving when no formation has been configured."""
+def test_save_squad_to_json_no_tactic() -> None:
+    """Raise an error when saving without a configured formation."""
     selector = make_selector({})
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.save_squad_to_json("squad.json")
-
-    assert result is False
-    assert "Formation layout has not been configured" in caplog.text
+    with pytest.raises(SquadSaveError):
+        selector.save_squad_to_json("squad.json")
 
 
-def test_save_squad_to_json_unfilled(caplog: pytest.LogCaptureFixture) -> None:
-    """Reject saving when some slots are unfilled."""
+def test_save_squad_to_json_unfilled() -> None:
+    """Raise an error when some slots are unfilled."""
     selector = make_selector({})
     selector.set_tactic(["GK", "CB"])
 
-    with caplog.at_level(logging.ERROR):
-        result = selector.save_squad_to_json("squad.json")
-
-    assert result is False
-    assert "Unfilled slots remaining" in caplog.text
+    with pytest.raises(SquadSaveError):
+        selector.save_squad_to_json("squad.json")
 
 
 def test_save_squad_to_json_success(tmp_path: Path) -> None:
@@ -294,14 +272,11 @@ def test_save_squad_to_json_success(tmp_path: Path) -> None:
     }
 
 
-def test_save_squad_to_json_oserror(caplog: pytest.LogCaptureFixture) -> None:
-    """Log and return False when the save operation fails."""
+def test_save_squad_to_json_oserror() -> None:
+    """Raise an error when the save operation fails."""
     selector = make_selector({})
     selector.set_tactic(["GK"])
     selector.assigned_players[0] = "Jane Smith"
 
-    with patch("app.squad_selecting.Path.open", side_effect=OSError), caplog.at_level(logging.ERROR):
-        result = selector.save_squad_to_json("squad.json")
-
-    assert result is False
-    assert "File error while saving squad JSON configuration." in caplog.text
+    with patch("app.squad_selecting.Path.open", side_effect=OSError), pytest.raises(SquadSaveError):
+        selector.save_squad_to_json("squad.json")

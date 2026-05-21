@@ -6,6 +6,17 @@ from unittest.mock import MagicMock, mock_open, patch
 import pytest
 
 from app.data_handler import DataHandler
+from app.exceptions import (
+    DatasetFormatError,
+    DatasetNotFoundError,
+    DatasetWriteError,
+    InvalidAttributeValueError,
+    InvalidFilterCriteriaError,
+    InvalidPositionError,
+    InvalidUpdateFieldError,
+    NoPlayerDataError,
+    PlayerNotFoundError,
+)
 
 VALID_CSV_DATA: str = """ID,NAME,SURNAME,AGE,POSITION,MARKET VALUE,FINISHING,DRIBBLING,FIRST TOUCH,HEADING,CORNERS,MARKING,CROSSING,PASSING,PENALTY TAKING,FREE KICK TAKING,TECHNIQUE,TACKLING,LONG SHOTS,LONG THROWS,AGGRESSION,BRAVERY,WORK RATE,DECISIONS,DETERMINATION,CONCENTRATION,LEADERSHIP,ANTICIPATION,FLAIR,POSITIONING,COMPOSURE,TEAMWORK,OFF THE BALL,VISION,AGILITY,STAMINA,BALANCE,STRENGTH,PACE,ACCELERATION,NATURAL FITNESS,JUMPING REACH,GOALKEEPING ABILITY,PLAYER IMAGE
 1,Fran,Rosales,31,RB,113255026,15,11,13,14,16,16,16,16,10,10,8,9,14,14,8,14,11,9,9,12,12,15,12,9,17,13,9,10,15,16,16,16,15,12,8,17,16,https://img.a.transfermarkt.technology/portrait/header/1-1465832419.jpg
@@ -15,6 +26,12 @@ VALID_CSV_DATA: str = """ID,NAME,SURNAME,AGE,POSITION,MARKET VALUE,FINISHING,DRI
 INVALID_CSV_DATA: str = """ID,NAME,SURNAME,AGE,POSITION,MARKET VALUE,FINISHING,DRIBBLING,FIRST TOUCH,HEADING,CORNERS,MARKING,CROSSING,PASSING,PENALTY TAKING,FREE KICK TAKING,TECHNIQUE,TACKLING,LONG SHOTS,LONG THROWS,AGGRESSION,BRAVERY,WORK RATE,DECISIONS,DETERMINATION,CONCENTRATION,LEADERSHIP,ANTICIPATION,FLAIR,POSITIONING,COMPOSURE,TEAMWORK,OFF THE BALL,VISION,AGILITY,STAMINA,BALANCE,STRENGTH,PACE,ACCELERATION,NATURAL FITNESS,JUMPING REACH,GOALKEEPING ABILITY,PLAYER IMAGE
 invalid_id,Fran,Rosales,31,RB,113255026,15,11,13,14,16,16,16,16,10,10,8,9,14,14,8,14,11,9,9,12,12,15,12,9,17,13,9,10,15,16,16,16,15,12,8,17,16,https://img.a.transfermarkt.technology/portrait/header/1-1465832419.jpg
 """
+
+
+@pytest.fixture(autouse=True)
+def reset_singleton() -> None:
+    """Reset the DataHandler singleton before each test runs."""
+    DataHandler._instance = None  # noqa: SLF001
 
 
 @patch("pathlib.Path.exists")
@@ -50,26 +67,25 @@ def test_load_dataset_already_loaded(
 
 
 @patch("pathlib.Path.exists")
-def test_load_dataset_file_not_found(mock_exists: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+def test_load_dataset_file_not_found(mock_exists: MagicMock) -> None:
     """Test handling of a missing file."""
     mock_exists.return_value = False
     manager: DataHandler = DataHandler("missing_path.csv")
-    with caplog.at_level(logging.ERROR):
+
+    with pytest.raises(DatasetNotFoundError):
         manager.load_dataset()
-    assert "Dataset file not found at path: missing_path.csv" in caplog.text
 
 
 @patch("pathlib.Path.exists")
 @patch("pathlib.Path.open", new_callable=mock_open, read_data=INVALID_CSV_DATA)
-def test_load_dataset_invalid_data(
-    mock_open_file: MagicMock, mock_exists: MagicMock, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_load_dataset_invalid_data(mock_open_file: MagicMock, mock_exists: MagicMock) -> None:
     """Test handling of a ValueError when ID cannot be cast to an integer."""
     mock_exists.return_value = True
     manager: DataHandler = DataHandler("fake_path.csv")
-    with caplog.at_level(logging.ERROR):
+
+    with pytest.raises(DatasetFormatError):
         manager.load_dataset()
-    assert "Data format error while loading dataset." in caplog.text
+
     assert len(manager.players) == 0
 
 
@@ -83,24 +99,22 @@ def test_filter_players_empty_criteria(caplog: pytest.LogCaptureFixture) -> None
     assert "No criteria provided for filtering" in caplog.text
 
 
-def test_filter_players_invalid_keys(caplog: pytest.LogCaptureFixture) -> None:
-    """Test filtering with unrecognized fields returns all players."""
+def test_filter_players_invalid_keys() -> None:
+    """Raise an error when filtering with unrecognized fields."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.players = [{"NAME": "Fran"}]
-    with caplog.at_level(logging.WARNING):
-        result = manager.filter_players({"NOT_A_REAL_STAT": 99})
-    assert len(result) == 1
-    assert "Criteria fields are not recognized" in caplog.text
+
+    with pytest.raises(InvalidFilterCriteriaError):
+        manager.filter_players({"NOT_A_REAL_STAT": 99})
 
 
-def test_filter_players_invalid_position(caplog: pytest.LogCaptureFixture) -> None:
-    """Test filtering with an invalid position returns an empty list."""
+def test_filter_players_invalid_position() -> None:
+    """Raise an error when filtering with an invalid position."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.players = [{"NAME": "Fran", "POSITION": "RB"}]
-    with caplog.at_level(logging.WARNING):
-        result = manager.filter_players({"POSITION": "QUARTERBACK"})
-    assert len(result) == len(manager.players)
-    assert "Invalid position provided" in caplog.text
+
+    with pytest.raises(InvalidPositionError):
+        manager.filter_players({"POSITION": "QUARTERBACK"})
 
 
 def test_filter_players_exact_match() -> None:
@@ -153,24 +167,22 @@ def test_filter_players_no_match() -> None:
     assert len(result) == 0
 
 
-def test_filter_players_value_too_high(caplog: pytest.LogCaptureFixture) -> None:
-    """Test filtering with a stat value over 20 returns an empty list."""
+def test_filter_players_value_too_high() -> None:
+    """Raise an error when a stat value exceeds the max bound."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.players = [{"NAME": "Fran", "FINISHING": 15}]
-    with caplog.at_level(logging.WARNING):
-        result = manager.filter_players({"FINISHING": 25})
-    assert len(result) == len(manager.players)
-    assert "Must be a number between 1 and 20" in caplog.text
+
+    with pytest.raises(InvalidAttributeValueError):
+        manager.filter_players({"FINISHING": 25})
 
 
-def test_filter_players_value_too_low(caplog: pytest.LogCaptureFixture) -> None:
-    """Test filtering with a stat value under 1 returns an empty list."""
+def test_filter_players_value_too_low() -> None:
+    """Raise an error when a stat value is below the minimum bound."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.players = [{"NAME": "Fran", "FINISHING": 15}]
-    with caplog.at_level(logging.WARNING):
-        result = manager.filter_players({"FINISHING": -5})
-    assert len(result) == len(manager.players)
-    assert "Must be a number between 1 and 20" in caplog.text
+
+    with pytest.raises(InvalidAttributeValueError):
+        manager.filter_players({"FINISHING": -5})
 
 
 def test_filter_players_unbounded_fields_allowed() -> None:
@@ -183,6 +195,66 @@ def test_filter_players_unbounded_fields_allowed() -> None:
     result = manager.filter_players({"AGE": 30, "MARKET VALUE": 100000000})
     assert len(result) == 1
     assert result[0]["NAME"] == "Fran"
+
+
+def test_sort_filter_players_valid_field() -> None:
+    """Sort players ascending when a valid sort field is provided."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    players = [
+        {"NAME": "Fran", "FINISHING": 15},
+        {"NAME": "Nicolás", "FINISHING": 17},
+        {"NAME": "Sub", "FINISHING": 12},
+    ]
+
+    result = manager.sort_filter_players(players, "FINISHING")
+
+    assert result is players
+    assert [player["NAME"] for player in result] == ["Sub", "Fran", "Nicolás"]
+
+
+def test_sort_filter_players_reverse_order() -> None:
+    """Sort players descending when reverse=True is provided."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    players = [
+        {"NAME": "Fran", "FINISHING": 15},
+        {"NAME": "Nicolás", "FINISHING": 17},
+        {"NAME": "Sub", "FINISHING": 12},
+    ]
+
+    result = manager.sort_filter_players(players, "FINISHING", reverse=True)
+
+    assert result is players
+    assert [player["NAME"] for player in result] == ["Nicolás", "Fran", "Sub"]
+
+
+def test_sort_filter_players_invalid_field_no_change() -> None:
+    """Leave ordering intact when sort_by is invalid or missing."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    players = [
+        {"NAME": "Fran", "FINISHING": 15},
+        {"NAME": "Nicolás", "FINISHING": 17},
+        {"NAME": "Sub", "FINISHING": 12},
+    ]
+
+    result = manager.sort_filter_players(players, "UNKNOWN")
+
+    assert result is players
+    assert [player["NAME"] for player in result] == ["Fran", "Nicolás", "Sub"]
+
+
+def test_sort_filter_players_missing_values_default_to_zero() -> None:
+    """Sort players with missing fields by treating missing values as zero."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    players = [
+        {"NAME": "Fran", "FINISHING": 15},
+        {"NAME": "Unknown"},
+        {"NAME": "Sub", "FINISHING": 12},
+    ]
+
+    result = manager.sort_filter_players(players, "FINISHING")
+
+    assert result is players
+    assert [player["NAME"] for player in result] == ["Unknown", "Sub", "Fran"]
 
 
 def test_update_player_info_success() -> None:
@@ -203,72 +275,72 @@ def test_update_player_info_success() -> None:
     assert manager.players[0]["FINISHING"] == 18
 
 
-def test_update_player_info_player_not_found(caplog: pytest.LogCaptureFixture) -> None:
-    """Test updating a player ID that does not exist in the index."""
+def test_update_player_info_player_not_found() -> None:
+    """Raise an error when updating a missing player ID."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.playerIndex = {}
-    with caplog.at_level(logging.ERROR):
-        returned_updates, player_id = manager.update_player_info(999, {"AGE": 25})
-    assert returned_updates == {}
-    assert player_id == 999
-    assert "Player ID 999 not found. Cannot update." in caplog.text
+
+    with pytest.raises(PlayerNotFoundError):
+        manager.update_player_info(999, {"AGE": 25})
 
 
-def test_update_player_info_unrecognized_fields(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that updates fail entirely if an unrecognized field name is present."""
+def test_update_player_info_unrecognized_fields() -> None:
+    """Raise an error when update fields are unrecognized."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "NAME": "Fran"}
     manager.playerIndex = {1: player_data}
-    with caplog.at_level(logging.WARNING):
-        returned_updates, player_id = manager.update_player_info(1, {"NOT_A_REAL_FIELD": 10})
-    assert returned_updates == {}
-    assert "Update fields are not recognized" in caplog.text
+
+    with pytest.raises(InvalidUpdateFieldError):
+        manager.update_player_info(1, {"NOT_A_REAL_FIELD": 10})
+
     assert "NOT_A_REAL_FIELD" not in manager.playerIndex[1]
 
 
-def test_update_player_info_invalid_position(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that updates fail if an invalid position string is provided."""
+def test_update_player_info_invalid_position() -> None:
+    """Raise an error when an invalid position string is provided in updates."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "POSITION": "RB"}
     manager.playerIndex = {1: player_data}
-    with caplog.at_level(logging.WARNING):
-        returned_updates, player_id = manager.update_player_info(1, {"POSITION": "QUARTERBACK"})
-    assert returned_updates == {}
-    assert "Invalid position provided in updates" in caplog.text
+
+    with pytest.raises(InvalidPositionError):
+        manager.update_player_info(1, {"POSITION": "QUARTERBACK"})
+
     assert manager.playerIndex[1]["POSITION"] == "RB"  # Value should remain unchanged
 
 
-def test_update_player_info_invalid_stat_value_high(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that a stat attribute value above 20 aborts the update."""
+def test_update_player_info_invalid_stat_value_high() -> None:
+    """Raise an error when a stat value above 20 is provided."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "FINISHING": 15}
     manager.playerIndex = {1: player_data}
-    with caplog.at_level(logging.WARNING):
-        returned_updates, _ = manager.update_player_info(1, {"FINISHING": 25})
-    assert returned_updates == {}
-    assert "Must be a number between 1 and 20" in caplog.text
+
+    with pytest.raises(InvalidAttributeValueError):
+        manager.update_player_info(1, {"FINISHING": 25})
+
     assert manager.playerIndex[1]["FINISHING"] == 15
 
 
-def test_update_player_info_invalid_stat_value_low(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that a stat attribute value below 1 aborts the update."""
+def test_update_player_info_invalid_stat_value_low() -> None:
+    """Raise an error when a stat value below 1 is provided."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "FINISHING": 15}
     manager.playerIndex = {1: player_data}
-    with caplog.at_level(logging.WARNING):
-        returned_updates, _ = manager.update_player_info(1, {"FINISHING": 0})
-    assert returned_updates == {}
+
+    with pytest.raises(InvalidAttributeValueError):
+        manager.update_player_info(1, {"FINISHING": 0})
+
     assert manager.playerIndex[1]["FINISHING"] == 15
 
 
-def test_update_player_info_invalid_stat_type(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that a non-integer stat attribute type aborts the update."""
+def test_update_player_info_invalid_stat_type() -> None:
+    """Raise an error when a non-integer stat attribute type is provided."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "FINISHING": 15}
     manager.playerIndex = {1: player_data}
-    with caplog.at_level(logging.WARNING):
-        returned_updates, _ = manager.update_player_info(1, {"FINISHING": "eighteen"})
-    assert returned_updates == {}
+
+    with pytest.raises(InvalidAttributeValueError):
+        manager.update_player_info(1, {"FINISHING": "eighteen"})
+
     assert manager.playerIndex[1]["FINISHING"] == 15
 
 
@@ -304,26 +376,22 @@ def test_save_dataset_success(mock_open_file: MagicMock) -> None:
 
 
 @patch("pathlib.Path.open", side_effect=OSError)
-def test_save_dataset_file_error(mock_open_file: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
-    """Test that an OSError during save is caught and logged."""
+def test_save_dataset_file_error(mock_open_file: MagicMock) -> None:
+    """Raise an error when an OSError occurs during save."""
     manager: DataHandler = DataHandler("fake_path.csv")
     player_data = {"ID": 1, "NAME": "Fran"}
     manager.players = [player_data]
     manager.playerIndex = {1: player_data}
 
-    with caplog.at_level(logging.ERROR):
+    with pytest.raises(DatasetWriteError):
         manager.save_dataset({})
 
-    assert "File error while saving dataset." in caplog.text
 
-
-def test_save_dataset_empty_players(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that saving is skipped with a warning if there are no players."""
+def test_save_dataset_empty_players() -> None:
+    """Raise an error when attempting to save without players."""
     manager: DataHandler = DataHandler("fake_path.csv")
     manager.players = []
     manager.playerIndex = {}
 
-    with caplog.at_level(logging.WARNING):
+    with pytest.raises(NoPlayerDataError):
         manager.save_dataset({})
-
-    assert "No player data available to save." in caplog.text

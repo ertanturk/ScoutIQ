@@ -8,6 +8,13 @@ from typing import Any, Final
 from rich.logging import RichHandler
 
 from .data_handler import VALID_POSITIONS, DataHandler
+from .exceptions import (
+    PlayerNotFoundError,
+    SquadAssignmentError,
+    SquadSaveError,
+    TacticValidationError,
+    TemplateNotFoundError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,14 +42,14 @@ class SquadSelector:
         """Define the formation tactic slots manually."""
         if not positions:
             logger.error("Tactic list cannot be empty.")
-            return False
+            raise TacticValidationError("Tactic list cannot be empty.")
         if len(positions) > MAX_SQUAD_SIZE:
             logger.error(
                 "Tactic configuration exceeds maximum size of %d positions. Provided: %d",
                 MAX_SQUAD_SIZE,
                 len(positions),
             )
-            return False
+            raise TacticValidationError(f"Tactic configuration exceeds maximum size of {MAX_SQUAD_SIZE} positions.")
         invalid_positions = [pos for pos in positions if pos not in VALID_POSITIONS]
         if invalid_positions:
             logger.error(
@@ -50,10 +57,10 @@ class SquadSelector:
                 invalid_positions,
                 list(VALID_POSITIONS),
             )
-            return False
+            raise TacticValidationError(f"Invalid position labels detected: {invalid_positions}.")
         if positions.count("GK") != 1:
             logger.error("Tactic validation failed: Configuration must include exactly one 'GK'.")
-            return False
+            raise TacticValidationError("Tactic validation failed: Configuration must include exactly one 'GK'.")
         self.selected_tactic = list(positions)
         self.assigned_players = [None] * len(self.selected_tactic)
         logger.info("Tactic layout locked: %s. Ready for slot-tracked assignment.", self.selected_tactic)
@@ -65,7 +72,7 @@ class SquadSelector:
             logger.error(
                 "Template '%s' not found. Available templates: %s", template_name, list(TACTIC_TEMPLATES.keys())
             )
-            return False
+            raise TemplateNotFoundError(f"Template '{template_name}' not found.")
 
         logger.info("Applying template: %s", template_name)
         return self.set_tactic(TACTIC_TEMPLATES[template_name])
@@ -85,21 +92,23 @@ class SquadSelector:
         """Assign a single player to a specific slot index after validating position requirements."""
         if not self.selected_tactic:
             logger.error("Cannot assign player. Select a valid tactic layout first.")
-            return False
+            raise SquadAssignmentError("Cannot assign player. Select a valid tactic layout first.")
         if not (0 <= slot_index < len(self.selected_tactic)):
             logger.error(
-                "Invalid slot index %d. Active tactic has slots from 0 to %d.",
+                "Invalid slot index %d. Active tactic has slots from 0 to %d",
                 slot_index,
                 len(self.selected_tactic) - 1,
             )
-            return False
+            raise SquadAssignmentError(
+                f"Invalid slot index {slot_index}. Active tactic has slots from 0 to {len(self.selected_tactic) - 1}."
+            )
 
         clean_name = f"{first_name.strip()} {surname.strip()}"
 
         player_profile = self.data_handler.playerNameIndex.get(clean_name)
         if not player_profile:
             logger.error("Player '%s' not found in database registry.", clean_name)
-            return False
+            raise PlayerNotFoundError(f"Player '{clean_name}' not found in database registry.")
 
         required_position = self.selected_tactic[slot_index]
         player_actual_position = player_profile.get("POSITION")
@@ -111,11 +120,13 @@ class SquadSelector:
                 clean_name,
                 player_actual_position,
             )
-            return False
+            raise SquadAssignmentError(
+                f"Slot assignment blocked: Slot {slot_index} requires a {required_position}, but '{clean_name}' is a {player_actual_position}."  # noqa: E501
+            )
         if clean_name in self.assigned_players:  # noqa: SIM102
             if self.assigned_players[slot_index] != clean_name:
                 logger.error("Player '%s' is already assigned to another slot in the squad.", clean_name)
-                return False
+                raise SquadAssignmentError(f"Player '{clean_name}' is already assigned to another slot in the squad.")
         self.assigned_players[slot_index] = clean_name
         logger.info("Assigned '%s' to slot %d (%s).", clean_name, slot_index, required_position)
         return True
@@ -147,11 +158,11 @@ class SquadSelector:
         """Export the completed squad to a JSON file if all tracked slots are filled."""
         if not self.selected_tactic:
             logger.error("Cannot save squad. Formation layout has not been configured.")
-            return False
+            raise SquadSaveError("Cannot save squad. Formation layout has not been configured.")
         if None in self.assigned_players:
             unfilled_indices = [i for i, val in enumerate(self.assigned_players) if val is None]
             logger.error("Cannot save squad. Unfilled slots remaining at indices: %s", unfilled_indices)
-            return False
+            raise SquadSaveError(f"Cannot save squad. Unfilled slots remaining at indices: {unfilled_indices}")
         squad_config = {
             "tactic": self.selected_tactic,
             "players": self.assigned_players,
@@ -162,9 +173,9 @@ class SquadSelector:
                 json.dump(squad_config, file, indent=4, ensure_ascii=False)
             logger.info("Squad layout saved successfully to %s", output_path)
             return True  # noqa: TRY300
-        except OSError:
+        except OSError as exc:
             logger.exception("File error while saving squad JSON configuration.")
-            return False
+            raise SquadSaveError("File error while saving squad JSON configuration.") from exc
 
 
 if __name__ == "__main__":

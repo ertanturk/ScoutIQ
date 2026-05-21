@@ -1,12 +1,19 @@
 """Unit tests for the SquadLoader class."""
 
 import json
-import logging
 from pathlib import Path  # noqa: TC003
 from unittest.mock import MagicMock
 
 import pytest
 
+from app.exceptions import (
+    SquadFileNotFoundError,
+    SquadFileParseError,
+    SquadFileTypeError,
+    SquadFileValidationError,
+    SquadPathNotFileError,
+    SquadPresetNotFoundError,
+)
 from app.squad_loader import SquadLoader
 from app.squad_selecting import TACTIC_TEMPLATES
 
@@ -33,71 +40,77 @@ def test_check_squad_file_exist_success(tmp_path: Path) -> None:
 
 
 def test_check_squad_file_exist_not_found() -> None:
-    """Test missing file validation handling."""
+    """Raise an error when the squad file is missing."""
     loader = SquadLoader("non_existent_file.json")
-    assert loader.check_squad_file_exist() is False
+
+    with pytest.raises(SquadFileNotFoundError):
+        loader.check_squad_file_exist()
 
 
 def test_check_squad_file_exist_is_directory(tmp_path: Path) -> None:
-    """Test path type constraints validation."""
+    """Raise an error when the squad path is not a file."""
     loader = SquadLoader(str(tmp_path))
-    assert loader.check_squad_file_exist() is False
+
+    with pytest.raises(SquadPathNotFileError):
+        loader.check_squad_file_exist()
 
 
 def test_validate_and_parse_invalid_extension(tmp_path: Path) -> None:
-    """Test file format extension verification handling."""
+    """Raise an error when the squad file extension is invalid."""
     test_file = tmp_path / "squad.txt"
     test_file.write_text("{}", encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileTypeError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_root_not_dict(tmp_path: Path) -> None:
-    """Test structure schema object verification behavior."""
+    """Raise an error when the root JSON is not an object."""
     test_file = tmp_path / "squad.json"
     test_file.write_text(json.dumps(["tactic", "players"]), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_unexpected_keys(tmp_path: Path) -> None:
-    """Test key whitelist constraint filtering behavior."""
+    """Raise an error when unexpected keys are present."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": ["GK"], "players": ["Salah"], "extra_key": "forbidden"}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
-def test_validate_and_parse_invalid_tactic_type(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactic payloads that are neither lists nor preset names."""
+def test_validate_and_parse_invalid_tactic_type(tmp_path: Path) -> None:
+    """Raise an error when the tactic type is invalid."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": 123, "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    with caplog.at_level(logging.ERROR):
-        result = loader.validate_and_parse_squad_file()
 
-    assert result is None
-    assert "must be a list of positions or a valid preset string" in caplog.text
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
-def test_validate_and_parse_invalid_tactic_preset(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactics that reference an unknown preset string."""
+def test_validate_and_parse_invalid_tactic_preset(tmp_path: Path) -> None:
+    """Raise an error when a tactic preset is unknown."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": "invalid-preset", "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    with caplog.at_level(logging.ERROR):
-        result = loader.validate_and_parse_squad_file()
 
-    assert result is None
-    assert "not a valid tactic preset" in caplog.text
+    with pytest.raises(SquadPresetNotFoundError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_preset_tactic(tmp_path: Path) -> None:
@@ -114,56 +127,62 @@ def test_validate_and_parse_preset_tactic(tmp_path: Path) -> None:
 
 
 def test_validate_and_parse_invalid_position_labels(tmp_path: Path) -> None:
-    """Test position registry domain validation constraints."""
+    """Raise an error when tactic positions are invalid."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": ["GK", "XYZ_POSITION"], "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_exceeds_max_positions(tmp_path: Path) -> None:
-    """Test configuration sequence sizing boundary thresholds."""
+    """Raise an error when the tactic exceeds the max size."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": ["CB"] * 12, "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
-def test_validate_and_parse_missing_gk(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """Reject tactics that omit a goalkeeper slot."""
+def test_validate_and_parse_missing_gk(tmp_path: Path) -> None:
+    """Raise an error when the tactic omits a goalkeeper slot."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": ["CB", "ST"], "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    with caplog.at_level(logging.ERROR):
-        result = loader.validate_and_parse_squad_file()
 
-    assert result is None
-    assert "must include exactly one 'GK'" in caplog.text
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_malformed_players_type(tmp_path: Path) -> None:
-    """Test nested text type matching validation controls."""
+    """Raise an error when players is not a list of strings."""
     test_file = tmp_path / "squad.json"
     bad_data = {"tactic": ["GK"], "players": [12345, None]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_corrupt_syntax(tmp_path: Path) -> None:
-    """Test parser serialization exceptions isolation processing."""
+    """Raise an error when the squad JSON cannot be parsed."""
     test_file = tmp_path / "squad.json"
     test_file.write_text("{ broken raw payload", encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+
+    with pytest.raises(SquadFileParseError):
+        loader.validate_and_parse_squad_file()
 
 
 def test_validate_and_parse_success(tmp_path: Path) -> None:

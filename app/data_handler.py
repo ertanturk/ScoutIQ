@@ -7,6 +7,19 @@ from typing import Any, Final, Self
 
 from rich.logging import RichHandler
 
+from .exceptions import (
+    DatasetFormatError,
+    DatasetNotFoundError,
+    DatasetReadError,
+    DatasetWriteError,
+    InvalidAttributeValueError,
+    InvalidFilterCriteriaError,
+    InvalidPositionError,
+    InvalidUpdateFieldError,
+    NoPlayerDataError,
+    PlayerNotFoundError,
+)
+
 logger = logging.getLogger(__name__)
 AVAILABLE_FIELDS: Final = frozenset(
     {
@@ -96,10 +109,12 @@ class DataHandler:
         self,
         dataset_path: str,
     ) -> None:
-        self.dataset_path = dataset_path
-        self.players = []
-        self.playerIndex = {}
-        self.playerNameIndex = {}
+        if not getattr(self, "initialized", False):
+            self.dataset_path = dataset_path
+            self.players = []
+            self.playerIndex = {}
+            self.playerNameIndex = {}
+            self.initialized = True
 
     def load_dataset(self) -> None:
         """Load the player dataset from the specified path."""
@@ -132,14 +147,17 @@ class DataHandler:
                         self.playerIndex.update(id_index)
                         self.playerNameIndex.update(name_index)
                     logger.info("Loaded %s players from dataset.", len(self.players))
-                except ValueError, KeyError:
+                except (ValueError, KeyError) as exc:
                     logger.exception("Data format error while loading dataset.")
-                except OSError:
+                    raise DatasetFormatError("Data format error while loading dataset.") from exc
+                except OSError as exc:
                     logger.exception("File error while loading dataset.")
+                    raise DatasetReadError("File error while loading dataset.") from exc
             else:
                 logger.warning("Dataset already loaded. Skipping reload.")
         else:
             logger.error("Dataset file not found at path: %s", self.dataset_path)
+            raise DatasetNotFoundError(f"Dataset file not found at path: {self.dataset_path}")
 
     def filter_players(self, criteria: dict) -> list:
         """Filter players based on given criteria."""
@@ -148,10 +166,10 @@ class DataHandler:
             return self.players
         if not set(criteria).issubset(AVAILABLE_FIELDS):
             logger.warning("Criteria fields are not recognized. Ignoring unrecognized fields.")
-            return self.players
+            raise InvalidFilterCriteriaError("Criteria fields are not recognized.")
         if "POSITION" in criteria and criteria["POSITION"] not in VALID_POSITIONS:
             logger.warning("Invalid position provided: %s. Returning all players.", criteria["POSITION"])
-            return self.players
+            raise InvalidPositionError(f"Invalid position provided: {criteria['POSITION']}")
 
         # Validate that stat attributes are between 1 and 20
         for key, value in criteria.items():
@@ -162,7 +180,9 @@ class DataHandler:
                         key,
                         value,
                     )
-                    return self.players
+                    raise InvalidAttributeValueError(
+                        f"Invalid value for {key}: {value}. Must be a number between 1 and 20."
+                    )
         filtered_players = [
             player
             for player in self.players
@@ -176,6 +196,12 @@ class DataHandler:
         logger.info("Filtered players count: %s based on criteria: %s", len(filtered_players), criteria)
         return filtered_players
 
+    def sort_filter_players(self, players: list, sort_by: str, reverse: bool = False) -> list:  # noqa: FBT001, FBT002
+        """Sort players based on the criteria."""
+        if sort_by and sort_by in AVAILABLE_FIELDS:
+            players.sort(key=lambda x: x.get(sort_by, 0), reverse=reverse)
+        return players
+
     def get_player_info(self, player_id: int) -> dict:
         """Get detailed information about a specific player."""
         return self.playerIndex.get(player_id, {})
@@ -184,13 +210,13 @@ class DataHandler:
         """Update information for a specific player."""
         if player_id not in self.playerIndex:
             logger.error("Player ID %s not found. Cannot update.", player_id)
-            return {}, player_id
+            raise PlayerNotFoundError(f"Player ID {player_id} not found. Cannot update.")
         if not set(updates).issubset(AVAILABLE_FIELDS):
             logger.warning("Update fields are not recognized. Ignoring unrecognized fields.")
-            return {}, player_id
+            raise InvalidUpdateFieldError("Update fields are not recognized.")
         if "POSITION" in updates and updates["POSITION"] not in VALID_POSITIONS:
             logger.warning("Invalid position provided in updates: %s. Update aborted.", updates["POSITION"])
-            return {}, player_id
+            raise InvalidPositionError(f"Invalid position provided in updates: {updates['POSITION']}")
         for key, value in updates.items():
             if key not in EXACT_MATCH_FIELDS and key not in UNBOUNDED_NUMERIC_FIELDS:  # noqa: SIM102
                 if not isinstance(value, int) or not (MIN_VALUE <= value <= MAX_VALUE):
@@ -199,7 +225,9 @@ class DataHandler:
                         key,
                         value,
                     )
-                    return {}, player_id
+                    raise InvalidAttributeValueError(
+                        f"Invalid value for {key} in updates: {value}. Must be a number between 1 and 20."
+                    )
         player = self.playerIndex[player_id]
         player.update(updates)
         return updates, player_id
@@ -214,7 +242,7 @@ class DataHandler:
 
         if not self.players:
             logger.warning("No player data available to save.")
-            return
+            raise NoPlayerDataError("No player data available to save.")
 
         dataset_path = Path(self.dataset_path)
         fieldnames = list(self.players[0].keys())
@@ -225,8 +253,9 @@ class DataHandler:
                 writer.writeheader()
                 writer.writerows(self.players)
             logger.info("Successfully saved %s players to dataset.", len(self.players))
-        except OSError:
+        except OSError as exc:
             logger.exception("File error while saving dataset.")
+            raise DatasetWriteError("File error while saving dataset.") from exc
 
     def __str__(self) -> str:
         """Return a string representation of the DataHandler."""
