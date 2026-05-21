@@ -1,21 +1,14 @@
 """Unit tests for the SquadLoader class."""
 
 import json
+import logging
 from pathlib import Path  # noqa: TC003
-from types import GeneratorType  # noqa: TC003
 from unittest.mock import MagicMock
 
 import pytest
 
 from app.squad_loader import SquadLoader
-
-
-@pytest.fixture(autouse=True)
-def reset_singleton() -> GeneratorType:
-    """Fixture to clear singleton instances between tests."""
-    SquadLoader._instance = None  # noqa: SLF001
-    yield
-    SquadLoader._instance = None  # noqa: SLF001
+from app.squad_selecting import TACTIC_TEMPLATES
 
 
 @pytest.fixture
@@ -79,14 +72,45 @@ def test_validate_and_parse_unexpected_keys(tmp_path: Path) -> None:
     assert loader.validate_and_parse_squad_file() is None
 
 
-def test_validate_and_parse_malformed_tactic_type(tmp_path: Path) -> None:
-    """Test collection sequence data type evaluation handling."""
+def test_validate_and_parse_invalid_tactic_type(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Reject tactic payloads that are neither lists nor preset names."""
     test_file = tmp_path / "squad.json"
-    bad_data = {"tactic": "GK", "players": ["Salah"]}
+    bad_data = {"tactic": 123, "players": ["Salah"]}
     test_file.write_text(json.dumps(bad_data), encoding="utf-8")
 
     loader = SquadLoader(str(test_file))
-    assert loader.validate_and_parse_squad_file() is None
+    with caplog.at_level(logging.ERROR):
+        result = loader.validate_and_parse_squad_file()
+
+    assert result is None
+    assert "must be a list of positions or a valid preset string" in caplog.text
+
+
+def test_validate_and_parse_invalid_tactic_preset(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Reject tactics that reference an unknown preset string."""
+    test_file = tmp_path / "squad.json"
+    bad_data = {"tactic": "invalid-preset", "players": ["Salah"]}
+    test_file.write_text(json.dumps(bad_data), encoding="utf-8")
+
+    loader = SquadLoader(str(test_file))
+    with caplog.at_level(logging.ERROR):
+        result = loader.validate_and_parse_squad_file()
+
+    assert result is None
+    assert "not a valid tactic preset" in caplog.text
+
+
+def test_validate_and_parse_preset_tactic(tmp_path: Path) -> None:
+    """Translate tactic presets into positional layouts."""
+    template_name = next(iter(TACTIC_TEMPLATES))
+    test_file = tmp_path / "squad.json"
+    valid_data = {"tactic": template_name, "players": ["Salah"]}
+    test_file.write_text(json.dumps(valid_data), encoding="utf-8")
+
+    loader = SquadLoader(str(test_file))
+    result = loader.validate_and_parse_squad_file()
+
+    assert result == {"tactic": TACTIC_TEMPLATES[template_name], "players": ["Salah"]}
 
 
 def test_validate_and_parse_invalid_position_labels(tmp_path: Path) -> None:
@@ -107,6 +131,20 @@ def test_validate_and_parse_exceeds_max_positions(tmp_path: Path) -> None:
 
     loader = SquadLoader(str(test_file))
     assert loader.validate_and_parse_squad_file() is None
+
+
+def test_validate_and_parse_missing_gk(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Reject tactics that omit a goalkeeper slot."""
+    test_file = tmp_path / "squad.json"
+    bad_data = {"tactic": ["CB", "ST"], "players": ["Salah"]}
+    test_file.write_text(json.dumps(bad_data), encoding="utf-8")
+
+    loader = SquadLoader(str(test_file))
+    with caplog.at_level(logging.ERROR):
+        result = loader.validate_and_parse_squad_file()
+
+    assert result is None
+    assert "must include exactly one 'GK'" in caplog.text
 
 
 def test_validate_and_parse_malformed_players_type(tmp_path: Path) -> None:
