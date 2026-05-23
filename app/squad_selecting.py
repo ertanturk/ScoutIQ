@@ -26,7 +26,23 @@ TACTIC_TEMPLATES: Final[dict[str, list[str]]] = {
     "4-2-3-1": ["GK", "RB", "CB", "CB", "LB", "CDM", "CDM", "RM", "CAM", "LM", "ST"],
     "3-5-2": ["GK", "CB", "CB", "CB", "RWB", "CM", "CDM", "CM", "LWB", "ST", "ST"],
     "5-3-2": ["GK", "RWB", "CB", "CB", "CB", "LWB", "CM", "CM", "CM", "ST", "ST"],
+    "4-5-1": ["GK", "RB", "CB", "CB", "LB", "RM", "CM", "CDM", "CM", "LM", "ST"],
+    "3-4-3": ["GK", "CB", "CB", "CB", "RM", "CM", "CM", "LM", "RW", "ST", "LW"],
+    "4-1-4-1": ["GK", "RB", "CB", "CB", "LB", "CDM", "RM", "CM", "CM", "LM", "ST"],
+    "5-4-1": ["GK", "RWB", "CB", "CB", "CB", "LWB", "RM", "CM", "CM", "LM", "ST"],
+    "3-6-1": ["GK", "CB", "CB", "CB", "RM", "CM", "CDM", "CM", "LM", "CAM", "ST"],
 }
+
+DEPTH_LINES: Final[dict[str, tuple[set[str], int]]] = {
+    "Defensive": ({"LB", "CB", "RB"}, 5),
+    "Defensive Midfield": ({"LWB", "CDM", "RWB"}, 5),
+    "Midfield": ({"LM", "CM", "RM"}, 5),
+    "Attacking Midfield": ({"LW", "CAM", "RW"}, 5),
+    "Forward": ({"CF", "ST"}, 3),
+}
+
+MAX_WIDE_PER_POSITION: Final[int] = 1
+MAX_CENTRAL_PER_POSITION: Final[int] = 3
 
 
 class SquadSelector:
@@ -50,6 +66,15 @@ class SquadSelector:
                 len(positions),
             )
             raise TacticValidationError(f"Tactic configuration exceeds maximum size of {MAX_SQUAD_SIZE} positions.")
+        if len(positions) < MAX_SQUAD_SIZE:
+            logger.error(
+                "Tactic configuration has fewer than %d positions. Provided: %d. Unfilled slots will remain.",
+                MAX_SQUAD_SIZE,
+                len(positions),
+            )
+            raise TacticValidationError(
+                f"Tactic configuration has fewer than {MAX_SQUAD_SIZE} positions. Provided: {len(positions)}. Unfilled slots will remain."  # noqa: E501
+            )
         invalid_positions = [pos for pos in positions if pos not in VALID_POSITIONS]
         if invalid_positions:
             logger.error(
@@ -61,9 +86,63 @@ class SquadSelector:
         if positions.count("GK") != 1:
             logger.error("Tactic validation failed: Configuration must include exactly one 'GK'.")
             raise TacticValidationError("Tactic validation failed: Configuration must include exactly one 'GK'.")
+        self.wide_positions_limit_check(positions)
+        self.central_position_limit_check(positions)
+        self.horizontal_position_limit_check(positions)
         self.selected_tactic = list(positions)
         self.assigned_players = [None] * len(self.selected_tactic)
         logger.info("Tactic layout locked: %s. Ready for slot-tracked assignment.", self.selected_tactic)
+        return True
+
+    def wide_positions_limit_check(self, positions: list[str]) -> bool:
+        """Check that no specific wide position exceeds the maximum limit of 1."""
+        wide_positions = {"LB", "RB", "LWB", "RWB", "LM", "RM", "LW", "RW"}
+
+        for pos in wide_positions:
+            count = positions.count(pos)
+            if count > MAX_WIDE_PER_POSITION:
+                # Removed MAX_WIDE_PER_POSITION from the logger arguments
+                logger.error(
+                    "Tactic validation failed: Too many players in wide position %s (%d). Maximum allowed is 1.",
+                    pos,
+                    count,
+                )
+                raise TacticValidationError(
+                    f"Tactic validation failed: Too many players in wide position {pos} ({count}). Maximum allowed is 1."  # noqa: E501
+                )
+        return True
+
+    def central_position_limit_check(self, positions: list[str]) -> bool:
+        """Check that no specific central position exceeds the maximum limit of 3."""
+        central_positions = {"CB", "CDM", "CM", "CAM", "CF", "ST"}
+
+        for pos in central_positions:
+            count = positions.count(pos)
+            if count > MAX_CENTRAL_PER_POSITION:
+                logger.error(
+                    "Tactic validation failed: Too many players in central position %s (%d). Maximum allowed is 3.",
+                    pos,
+                    count,
+                )
+                raise TacticValidationError(
+                    f"Tactic validation failed: Too many players in central position {pos} ({count}). Maximum allowed is 3."  # noqa: E501
+                )
+        return True
+
+    def horizontal_position_limit_check(self, positions: list[str]) -> bool:
+        """Check that no horizontal depth line exceeds its maximum allowed players."""
+        for line_name, (line_positions, max_allowed) in DEPTH_LINES.items():
+            count = sum(pos in line_positions for pos in positions)
+            if count > max_allowed:
+                logger.error(
+                    "Tactic validation failed: Too many players on the %s line (%d). Maximum allowed is %d.",
+                    line_name,
+                    count,
+                    max_allowed,
+                )
+                raise TacticValidationError(
+                    f"Tactic validation failed: Too many players on the {line_name} line ({count}). Maximum allowed is {max_allowed}."  # noqa: E501
+                )
         return True
 
     def set_tactic_from_template(self, template_name: str) -> bool:
@@ -87,6 +166,52 @@ class SquadSelector:
             for index, required_pos in enumerate(self.selected_tactic)
             if required_pos == position and self.assigned_players[index] is None
         ]
+
+    def change_slot_position(self, slot_index: int, new_position: str) -> bool:
+        """Change the required position for a slot index."""
+        if not self.selected_tactic:
+            logger.error("Cannot change slot position. Select a valid tactic layout first.")
+            raise SquadAssignmentError("Cannot change slot position. Select a valid tactic layout first.")
+        if not (0 <= slot_index < len(self.selected_tactic)):
+            logger.error(
+                "Invalid slot index %d. Active tactic has slots from 0 to %d",
+                slot_index,
+                len(self.selected_tactic) - 1,
+            )
+            raise SquadAssignmentError(
+                f"Invalid slot index {slot_index}. Active tactic has slots from 0 to {len(self.selected_tactic) - 1}."
+            )
+
+        cleaned_position = new_position.strip().upper()
+        if cleaned_position not in VALID_POSITIONS:
+            logger.error("Invalid position label: %s", cleaned_position)
+            raise SquadAssignmentError(f"Invalid position label: {cleaned_position}.")
+        if cleaned_position == "GK":
+            logger.error("Changing a slot to GK is not allowed.")
+            raise SquadAssignmentError("Changing a slot to GK is not allowed.")
+        if self.selected_tactic[slot_index] == "GK":
+            logger.error("Changing the GK slot is not allowed.")
+            raise SquadAssignmentError("Changing the GK slot is not allowed.")
+        if cleaned_position == self.selected_tactic[slot_index]:
+            return False
+
+        old_position = self.selected_tactic[slot_index]
+        self.selected_tactic[slot_index] = cleaned_position
+
+        assigned_player = self.assigned_players[slot_index]
+        if assigned_player:
+            player_profile = self.data_handler.playerNameIndex.get(assigned_player)
+            if player_profile and player_profile.get("POSITION") != cleaned_position:
+                self.assigned_players[slot_index] = None
+                logger.info(
+                    "Cleared assignment for slot %d after position change from %s to %s.",
+                    slot_index,
+                    old_position,
+                    cleaned_position,
+                )
+
+        logger.info("Changed slot %d from %s to %s.", slot_index, old_position, cleaned_position)
+        return True
 
     def assign_player_to_slot(self, slot_index: int, first_name: str, surname: str) -> bool:
         """Assign a single player to a specific slot index after validating position requirements."""

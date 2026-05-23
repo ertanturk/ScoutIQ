@@ -216,3 +216,45 @@ def test_string_representation() -> None:
     """Test console diagnostics rendering interface accuracy."""
     loader = SquadLoader("app/squads/tactic.json")
     assert str(loader) == "SquadLoader(squad_path='app/squads/tactic.json')"
+
+
+def test_validate_and_parse_too_many_wide_positions(tmp_path: Path) -> None:
+    """Raise an error when tactics exceed the maximum limit for a wide position."""
+    test_file = tmp_path / "squad.json"
+    bad_data = {
+        "tactic": ["GK", "LB", "LB", "CB", "CB", "CM", "CM", "CM", "ST", "ST", "ST"],
+        "players": ["Player"] * 11,
+    }
+    test_file.write_text(json.dumps(bad_data), encoding="utf-8")
+    loader = SquadLoader(str(test_file))
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
+
+
+def test_validate_and_parse_too_many_central_positions(tmp_path: Path) -> None:
+    """Raise an error when tactics exceed the maximum limit for a central position."""
+    test_file = tmp_path / "squad.json"
+    bad_data = {
+        "tactic": ["GK", "CB", "CB", "CB", "CB", "CM", "CM", "CM", "ST", "ST", "ST"],
+        "players": ["Player"] * 11,
+    }
+    test_file.write_text(json.dumps(bad_data), encoding="utf-8")
+    loader = SquadLoader(str(test_file))
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()
+
+
+def test_validate_and_parse_too_many_horizontal_positions(tmp_path: Path) -> None:
+    """Raise an error when tactics exceed the maximum players on a depth line."""
+    test_file = tmp_path / "squad.json"
+    bad_data = {
+        "tactic": ["GK", "CB", "CB", "CB", "CM", "CM", "CM", "CF", "CF", "ST", "ST"],
+        "players": ["Player"] * 11,
+    }
+    test_file.write_text(json.dumps(bad_data), encoding="utf-8")
+    loader = SquadLoader(str(test_file))
+
+    with pytest.raises(SquadFileValidationError):
+        loader.validate_and_parse_squad_file()

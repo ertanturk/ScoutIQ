@@ -187,7 +187,7 @@ class DataHandler:
             player
             for player in self.players
             if all(
-                player.get(key) == value
+                str(player.get(key, "")).lower() == str(value).lower()
                 if key in EXACT_MATCH_FIELDS
                 else player.get(key) is not None and player.get(key) >= value
                 for key, value in criteria.items()
@@ -195,6 +195,40 @@ class DataHandler:
         ]
         logger.info("Filtered players count: %s based on criteria: %s", len(filtered_players), criteria)
         return filtered_players
+
+    def search_players_by_name(self, query: str) -> list[dict]:
+        """Search for players by partial match on name or surname."""
+        if not query:
+            return []
+        query_lower = query.lower()
+        return [
+            player
+            for player in self.players
+            if query_lower in str(player.get("NAME", "")).lower()
+            or query_lower in str(player.get("SURNAME", "")).lower()
+        ]
+
+    def search_players_by_name_to_correct_position(self, query: str, position: str) -> list[dict]:
+        """Search for players by partial match on name or surname. and return only those who play in the specified position."""  # noqa: E501
+        players = self.search_players_by_name(query)
+        if position and position in VALID_POSITIONS:
+            valid_players = [player for player in players if player.get("POSITION") == position]
+        return valid_players
+
+    def paginate_players(self, players: list, page: int, page_size: int) -> list:
+        """Paginate the list of players."""
+        if page < 1 or page_size < 1:
+            logger.warning(
+                "Invalid pagination parameters: page=%s, page_size=%s. Returning all players.", page, page_size
+            )
+            return players
+        start = (page - 1) * page_size
+        end = start + page_size
+        paginated_players = players[start:end]
+        logger.info(
+            "Paginated players count: %s for page: %s with page size: %s", len(paginated_players), page, page_size
+        )
+        return paginated_players
 
     def sort_filter_players(self, players: list, sort_by: str, reverse: bool = False) -> list:  # noqa: FBT001, FBT002
         """Sort players based on the criteria."""

@@ -654,11 +654,17 @@ class SquadRating:
         score = self.calculate_position_score(player, position)
         stars = self.convert_score_to_stars(score)
 
+        market_value = int(player.get("MARKET VALUE", 0))
         return {
             "player_name": f"{player.get('NAME', '')} {player.get('SURNAME', '')}".strip(),
             "target_position": position,
             "stars": stars,
+            "market_value": market_value,
         }
+
+    def sort_players_by_stars(self, evaluated_players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Sort a list of evaluated players by their star rating in descending order."""
+        return sorted(evaluated_players, key=lambda x: x["stars"], reverse=True)
 
 
 if __name__ == "__main__":

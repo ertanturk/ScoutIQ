@@ -99,6 +99,30 @@ def test_filter_players_empty_criteria(caplog: pytest.LogCaptureFixture) -> None
     assert "No criteria provided for filtering" in caplog.text
 
 
+def test_search_players_by_name_partial_match() -> None:
+    """Return players that match the partial name query."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    manager.players = [
+        {"NAME": "Cristiano", "SURNAME": "Ronaldo"},
+        {"NAME": "Ronaldinho", "SURNAME": "Gaucho"},
+        {"NAME": "Lionel", "SURNAME": "Messi"},
+    ]
+
+    results = manager.search_players_by_name("ron")
+    assert len(results) == 2
+    names = [p["NAME"] for p in results]
+    assert "Cristiano" in names
+    assert "Ronaldinho" in names
+
+
+def test_search_players_by_name_empty_query() -> None:
+    """Return an empty list when the query is empty."""
+    manager: DataHandler = DataHandler("fake_path.csv")
+    manager.players = [{"NAME": "Lionel", "SURNAME": "Messi"}]
+
+    assert manager.search_players_by_name("") == []
+
+
 def test_filter_players_invalid_keys() -> None:
     """Raise an error when filtering with unrecognized fields."""
     manager: DataHandler = DataHandler("fake_path.csv")
