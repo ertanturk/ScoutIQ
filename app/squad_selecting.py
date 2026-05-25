@@ -1,4 +1,4 @@
-"""Module for manual squad selection step-by-step with position slot tracking."""
+"""Module for manual squad selection with position slot tracking."""
 
 import json
 import logging
@@ -15,6 +15,7 @@ from .exceptions import (
     TacticValidationError,
     TemplateNotFoundError,
 )
+from .tactic_validation import TacticLimitError, validate_tactic_limits
 
 logger = logging.getLogger(__name__)
 
@@ -33,16 +34,13 @@ TACTIC_TEMPLATES: Final[dict[str, list[str]]] = {
     "3-6-1": ["GK", "CB", "CB", "CB", "RM", "CM", "CDM", "CM", "LM", "CAM", "ST"],
 }
 
-DEPTH_LINES: Final[dict[str, tuple[set[str], int]]] = {
-    "Defensive": ({"LB", "CB", "RB"}, 5),
-    "Defensive Midfield": ({"LWB", "CDM", "RWB"}, 5),
-    "Midfield": ({"LM", "CM", "RM"}, 5),
-    "Attacking Midfield": ({"LW", "CAM", "RW"}, 5),
-    "Forward": ({"CF", "ST"}, 3),
-}
-
-MAX_WIDE_PER_POSITION: Final[int] = 1
-MAX_CENTRAL_PER_POSITION: Final[int] = 3
+DEPTH_BANDS: Final[list[set[str]]] = [
+    {"LB", "CB", "RB"},  # Defense (Line 1)
+    {"LWB", "CDM", "RWB"},  # Defensive Midfield (Line 2)
+    {"LM", "CM", "RM"},  # Midfield (Line 3)
+    {"LW", "CAM", "RW"},  # Attacking Midfield (Line 4)
+    {"CF", "ST"},  # Forwards (Line 5)
+]
 
 
 class SquadSelector:
@@ -83,66 +81,13 @@ class SquadSelector:
                 list(VALID_POSITIONS),
             )
             raise TacticValidationError(f"Invalid position labels detected: {invalid_positions}.")
-        if positions.count("GK") != 1:
-            logger.error("Tactic validation failed: Configuration must include exactly one 'GK'.")
-            raise TacticValidationError("Tactic validation failed: Configuration must include exactly one 'GK'.")
-        self.wide_positions_limit_check(positions)
-        self.central_position_limit_check(positions)
-        self.horizontal_position_limit_check(positions)
+        try:
+            validate_tactic_limits(positions)
+        except TacticLimitError as exc:
+            raise TacticValidationError(f"Tactic validation failed: {exc}") from exc
         self.selected_tactic = list(positions)
         self.assigned_players = [None] * len(self.selected_tactic)
         logger.info("Tactic layout locked: %s. Ready for slot-tracked assignment.", self.selected_tactic)
-        return True
-
-    def wide_positions_limit_check(self, positions: list[str]) -> bool:
-        """Check that no specific wide position exceeds the maximum limit of 1."""
-        wide_positions = {"LB", "RB", "LWB", "RWB", "LM", "RM", "LW", "RW"}
-
-        for pos in wide_positions:
-            count = positions.count(pos)
-            if count > MAX_WIDE_PER_POSITION:
-                # Removed MAX_WIDE_PER_POSITION from the logger arguments
-                logger.error(
-                    "Tactic validation failed: Too many players in wide position %s (%d). Maximum allowed is 1.",
-                    pos,
-                    count,
-                )
-                raise TacticValidationError(
-                    f"Tactic validation failed: Too many players in wide position {pos} ({count}). Maximum allowed is 1."  # noqa: E501
-                )
-        return True
-
-    def central_position_limit_check(self, positions: list[str]) -> bool:
-        """Check that no specific central position exceeds the maximum limit of 3."""
-        central_positions = {"CB", "CDM", "CM", "CAM", "CF", "ST"}
-
-        for pos in central_positions:
-            count = positions.count(pos)
-            if count > MAX_CENTRAL_PER_POSITION:
-                logger.error(
-                    "Tactic validation failed: Too many players in central position %s (%d). Maximum allowed is 3.",
-                    pos,
-                    count,
-                )
-                raise TacticValidationError(
-                    f"Tactic validation failed: Too many players in central position {pos} ({count}). Maximum allowed is 3."  # noqa: E501
-                )
-        return True
-
-    def horizontal_position_limit_check(self, positions: list[str]) -> bool:
-        """Check that no horizontal depth line exceeds its maximum allowed players."""
-        for line_name, (line_positions, max_allowed) in DEPTH_LINES.items():
-            count = sum(pos in line_positions for pos in positions)
-            if count > max_allowed:
-                logger.error(
-                    "Tactic validation failed: Too many players on the %s line (%d). Maximum allowed is %d.",
-                    line_name,
-                    count,
-                    max_allowed,
-                )
-                raise TacticValidationError(
-                    f"Tactic validation failed: Too many players on the {line_name} line ({count}). Maximum allowed is {max_allowed}."  # noqa: E501
-                )
         return True
 
     def set_tactic_from_template(self, template_name: str) -> bool:
@@ -274,6 +219,15 @@ class SquadSelector:
                 }
             )
         return state
+
+    def calculate_formation(self, positions: list[str]) -> str:
+        """Calculate the formation string (e.g., '4-3-3') based on the provided list of positions."""
+        formation_counts = []
+        for band in DEPTH_BANDS:
+            count = sum(1 for pos in positions if pos in band)
+            if count > 0:
+                formation_counts.append(str(count))
+        return "-".join(formation_counts)
 
     def get_available_templates(self) -> list[str]:
         """Return a list of available tactic template names for the UI."""

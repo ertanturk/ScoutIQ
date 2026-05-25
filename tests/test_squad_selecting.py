@@ -304,3 +304,23 @@ def test_set_tactic_too_many_horizontal_positions() -> None:
     # 2 CFs + 2 STs = 4 Forwards, violating the max 3 limit for the Forward line
     with pytest.raises(TacticValidationError):
         selector.set_tactic(["GK", "CB", "CB", "CB", "CM", "CM", "CM", "CF", "CF", "ST", "ST"])
+
+
+@pytest.mark.parametrize(
+    ("positions", "expected_formation"),
+    [
+        # 4-4-2
+        (["GK", "RB", "CB", "CB", "LB", "RM", "CM", "CM", "LM", "ST", "ST"], "4-4-2"),
+        # 4-1-2-1-2
+        (["GK", "RB", "CB", "CB", "LB", "CDM", "CM", "CM", "CAM", "ST", "ST"], "4-1-2-1-2"),
+        # 3-5-2
+        (["GK", "CB", "CB", "CB", "LWB", "CDM", "RWB", "CM", "CM", "ST", "ST"], "3-3-2-2"),
+        (["GK"], ""),
+        ([], ""),
+    ],
+)
+def test_calculate_formation(positions: list[str], expected_formation: str) -> None:
+    """Verify formation strings are correctly generated from position lists."""
+    selector = make_selector({})
+    result = selector.calculate_formation(positions)
+    assert result == expected_formation

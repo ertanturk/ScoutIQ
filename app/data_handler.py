@@ -89,6 +89,7 @@ VALID_POSITIONS: Final = frozenset(
 )
 
 MAX_VALUE: Final = 20
+CACHE_SIZE: Final = 256
 MIN_VALUE: Final = 1
 EXACT_MATCH_FIELDS: Final = frozenset({"NAME", "SURNAME", "POSITION"})
 UNBOUNDED_NUMERIC_FIELDS: Final = frozenset({"AGE", "MARKET VALUE"})
@@ -114,6 +115,7 @@ class DataHandler:
             self.players = []
             self.playerIndex = {}
             self.playerNameIndex = {}
+            self._search_cache = {}
             self.initialized = True
 
     def load_dataset(self) -> None:
@@ -201,16 +203,23 @@ class DataHandler:
         if not query:
             return []
         query_lower = query.lower()
-        return [
+        if query_lower in self._search_cache:
+            return self._search_cache[query_lower]
+        results = [
             player
             for player in self.players
             if query_lower in str(player.get("NAME", "")).lower()
             or query_lower in str(player.get("SURNAME", "")).lower()
         ]
+        if len(self._search_cache) >= CACHE_SIZE:
+            self._search_cache.pop(next(iter(self._search_cache)))
+        self._search_cache[query_lower] = results
+        return results
 
     def search_players_by_name_to_correct_position(self, query: str, position: str) -> list[dict]:
         """Search for players by partial match on name or surname. and return only those who play in the specified position."""  # noqa: E501
         players = self.search_players_by_name(query)
+        valid_players = []
         if position and position in VALID_POSITIONS:
             valid_players = [player for player in players if player.get("POSITION") == position]
         return valid_players
@@ -264,6 +273,7 @@ class DataHandler:
                     )
         player = self.playerIndex[player_id]
         player.update(updates)
+        self._search_cache.clear()
         return updates, player_id
 
     def save_dataset(self, updates: dict) -> None:

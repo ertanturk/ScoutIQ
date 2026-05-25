@@ -17,7 +17,8 @@ from .exceptions import (
     SquadPathNotFileError,
     SquadPresetNotFoundError,
 )
-from .squad_selecting import DEPTH_LINES, MAX_CENTRAL_PER_POSITION, MAX_WIDE_PER_POSITION, TACTIC_TEMPLATES
+from .squad_selecting import TACTIC_TEMPLATES
+from .tactic_validation import TacticLimitError, validate_tactic_limits
 
 logger = logging.getLogger(__name__)
 
@@ -108,12 +109,11 @@ class SquadLoader:
             raise SquadFileValidationError(
                 f"Validation failed: 'tactic' cannot contain more than {MAX_POSITIONS} positions."
             )
-        if squad_data["tactic"].count("GK") != 1:
-            logger.error("Validation failed: 'tactic' configuration must include exactly one 'GK'.")
-            raise SquadFileValidationError("Validation failed: 'tactic' configuration must include exactly one 'GK'.")
-        self.wide_positions_limit_check(squad_data["tactic"])
-        self.central_position_limit_check(squad_data["tactic"])
-        self.horizontal_position_limit_check(squad_data["tactic"])
+        try:
+            validate_tactic_limits(squad_data["tactic"])
+        except TacticLimitError as exc:
+            raise SquadFileValidationError(f"Tactic validation failed: {exc}") from exc
+
         if not isinstance(squad_data.get("players"), list) or not all(
             isinstance(name, str) for name in squad_data["players"]
         ):
@@ -124,56 +124,6 @@ class SquadLoader:
 
         logger.info("File passed layout verification successfully.")
         return squad_data
-
-    def wide_positions_limit_check(self, positions: list[str]) -> bool:
-        """Check that no specific wide position exceeds the maximum limit of 1."""
-        wide_positions = {"LB", "RB", "LWB", "RWB", "LM", "RM", "LW", "RW"}
-
-        for pos in wide_positions:
-            count = positions.count(pos)
-            if count > MAX_WIDE_PER_POSITION:
-                logger.error(
-                    "Tactic validation failed: Too many players in wide position %s (%d). Maximum allowed is 1.",
-                    pos,
-                    count,
-                )
-                raise SquadFileValidationError(
-                    f"Tactic validation failed: Too many players in wide position {pos} ({count}). Maximum allowed is 1."  # noqa: E501
-                )
-        return True
-
-    def central_position_limit_check(self, positions: list[str]) -> bool:
-        """Check that no specific central position exceeds the maximum limit of 3."""
-        central_positions = {"CB", "CDM", "CM", "CAM", "CF", "ST"}
-
-        for pos in central_positions:
-            count = positions.count(pos)
-            if count > MAX_CENTRAL_PER_POSITION:
-                logger.error(
-                    "Tactic validation failed: Too many players in central position %s (%d). Maximum allowed is 3.",
-                    pos,
-                    count,
-                )
-                raise SquadFileValidationError(
-                    f"Tactic validation failed: Too many players in central position {pos} ({count}). Maximum allowed is 3."  # noqa: E501
-                )
-        return True
-
-    def horizontal_position_limit_check(self, positions: list[str]) -> bool:
-        """Check that no horizontal depth line exceeds its maximum allowed players."""
-        for line_name, (line_positions, max_allowed) in DEPTH_LINES.items():
-            count = sum(pos in line_positions for pos in positions)
-            if count > max_allowed:
-                logger.error(
-                    "Tactic validation failed: Too many players on the %s line (%d). Maximum allowed is %d.",
-                    line_name,
-                    count,
-                    max_allowed,
-                )
-                raise SquadFileValidationError(
-                    f"Tactic validation failed: Too many players on the {line_name} line ({count}). Maximum allowed is {max_allowed}."  # noqa: E501
-                )
-        return True
 
     def load_squad(self, data_handler: DataHandler, validated_data: dict) -> dict:
         """Load the squad data and resolve player names to their full profiles."""
