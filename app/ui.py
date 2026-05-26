@@ -1,6 +1,8 @@
 """User interface module for the ScoutIQ application, built using customtkinter."""
 
+import contextlib
 import io
+import json
 import logging
 import threading
 import tkinter as tk
@@ -19,6 +21,7 @@ from app.exceptions import (
     DatasetNotFoundError,
     DatasetReadError,
     PlayerNotFoundError,
+    ScoutIQError,
     SquadAssignmentError,
     SquadLoaderError,
     SquadSaveError,
@@ -31,9 +34,13 @@ from app.squad_selecting import TACTIC_TEMPLATES, SquadSelector
 from app.ui_constants import (
     APP_ICON_PATH,
     APP_TITLE,
+    AVATAR_FALLBACK_BG_COLOR,
     AVATAR_SIZE,
     BAD_STAR_COLOUR_TRESHOLD,
     CONTROL_ICON_SIZE,
+    CRITERIA_DEFAULT_MIN_VALUE,
+    CRITERIA_SLIDER_MAX,
+    CRITERIA_SLIDER_MIN,
     CURSOR_DEFAULT,
     CURSOR_HAND,
     DATASET_PATH,
@@ -74,15 +81,31 @@ from app.ui_constants import (
     PITCH_FALLBACK_COLOR,
     PITCH_IMAGE_PATH,
     PITCH_IMAGE_SIZE,
+    PROFILE_AGE_VALUE_COLOR,
+    PROFILE_ATTR_DEFAULT_COLOR,
+    PROFILE_AVATAR_SIZE,
+    PROFILE_EDIT_BTN_COLOR,
+    PROFILE_EDIT_BTN_HOVER,
+    PROFILE_MV_VALUE_COLOR,
     RIGHT_PANEL_BG_COLOR,
+    ROW_AVATAR_RING_RADIUS,
     ROW_BG_EVEN,
     ROW_BG_ODD,
     ROW_BORDER_COLOR,
+    ROW_CORNER_RADIUS,
     ROW_HOVER_EVEN,
     ROW_HOVER_LOW,
     ROW_HOVER_ODD,
     ROW_PAD_X,
     ROW_PAD_Y,
+    ROW_POSITION_BADGE_HEIGHT,
+    ROW_POSITION_BADGE_RADIUS,
+    ROW_POSITION_BADGE_WIDTH,
+    SEARCH_CHIP_BG_COLOR,
+    SEARCH_CHIP_TEXT_COLOR,
+    SEARCH_CRITERIA_GROUPS,
+    SEARCH_PAGE_SIZE,
+    SEARCH_RESULTS_CACHE_SIZE,
     SORT_ICON_PATH,
     STAR_IMAGE_SIZE,
     STATUS_ERROR_COLOR,
@@ -91,6 +114,9 @@ from app.ui_constants import (
     TOOLTIP_BG_COLOR,
     TOOLTIP_TEXT_COLOR,
     USER_ICON_PATH,
+    WATCHLIST_PATH,
+    WATCHLIST_STAR_ACTIVE_COLOR,
+    WATCHLIST_STAR_INACTIVE_COLOR,
     WINDOW_CHANGE_BUTTON_COLOR,
     WINDOW_CHANGE_BUTTON_HOVER_COLOR,
     WINDOW_GEOMETRY,
@@ -105,6 +131,7 @@ from app.ui_helper import (
     get_color_for_position,
     get_profile_attribute_color,
     is_allowed_image_url,
+    make_avatar_placeholder,
     prepare_dialog,
     resize_pitch_image,
     show_status,
@@ -139,6 +166,7 @@ class ScoutIQ(ctk.CTk):
         self.sort_icon: ctk.CTkImage | None = None
         self.swap_icon: ctk.CTkImage | None = None
         self.user_icon: ctk.CTkImage | None = None
+        self.avatar_fallback_large: ctk.CTkImage | None = None
         self.loading_icon: ctk.CTkImage | None = None
         self.dice_icon: ctk.CTkImage | None = None
         self.app_icon: ImageTk.PhotoImage | None = None
@@ -148,6 +176,19 @@ class ScoutIQ(ctk.CTk):
         self.avatar_image_refs: dict[ctk.CTkLabel, ctk.CTkImage] = {}
         self.list_rows: list[tk.Widget] = []
         self.sort_by_rating: bool = False
+
+        self.search_criteria: dict[str, Any] = {}
+        self._search_query: str = ""
+        self._last_search_results: list[dict] = []
+        self._search_total_results: list[dict] = []
+        self._search_page: int = 1
+        self._search_results_cache: dict[tuple, list[dict]] = {}
+        self.search_view_frame: ctk.CTkFrame | None = None
+        self._profile_origin: str = "tactical"
+        self._search_origin: str = "search"
+        self._profile_watch_btn: ctk.CTkButton | None = None
+        self._watchlist: set[int] = set()
+        self._load_watchlist()
 
         self._initialize_dataset()
         self._load_images()
@@ -194,7 +235,11 @@ class ScoutIQ(ctk.CTk):
         if Path(DICE_ICON_PATH).exists():
             self.dice_icon = ctk.CTkImage(light_image=Image.open(DICE_ICON_PATH), size=control_icon_size)
         if Path(USER_ICON_PATH).exists():
-            self.user_icon = ctk.CTkImage(light_image=Image.open(USER_ICON_PATH), size=AVATAR_SIZE)
+            _icon_pil = Image.open(USER_ICON_PATH).convert("RGBA")
+            self.user_icon = make_avatar_placeholder(AVATAR_SIZE, AVATAR_FALLBACK_BG_COLOR, _icon_pil)
+            self.avatar_fallback_large = make_avatar_placeholder(
+                PROFILE_AVATAR_SIZE, AVATAR_FALLBACK_BG_COLOR, _icon_pil
+            )
         if Path(LOADING_ICON_PATH).exists():
             self.loading_icon = ctk.CTkImage(light_image=Image.open(LOADING_ICON_PATH), size=AVATAR_SIZE)
 
@@ -263,7 +308,7 @@ class ScoutIQ(ctk.CTk):
                         ctk_image = ctk.CTkImage(
                             light_image=pil_image,
                             dark_image=pil_image,
-                            size=(100, 100),
+                            size=PROFILE_AVATAR_SIZE,
                         )
                         callback(ctk_image)
                     except OSError, ValueError:
@@ -315,7 +360,7 @@ class ScoutIQ(ctk.CTk):
 
         self.btn_save: ctk.CTkButton = ctk.CTkButton(
             file_group,
-            text="Save Tactic",
+            text="Save Squad with Tactic",
             fg_color=OPERATION_BUTTON_COLOR,
             text_color="white",
             hover_color=OPERATION_BUTTON_HOVER_COLOR,
@@ -357,12 +402,22 @@ class ScoutIQ(ctk.CTk):
         self.btn_change.pack(side="right", padx=4)
         _Tooltip(self.btn_change, "Select a formation preset")
 
+        self.btn_watchlist: ctk.CTkButton = ctk.CTkButton(
+            tactic_group,
+            text="Watchlist",
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            command=self._open_watchlist_frame,
+        )
+        self.btn_watchlist.pack(side="right", padx=4)
+        _Tooltip(self.btn_watchlist, "View your player watchlist")
+
         self.btn_search: ctk.CTkButton = ctk.CTkButton(
             tactic_group,
             text="Search Player",
             fg_color=WINDOW_CHANGE_BUTTON_COLOR,
             hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
-            command=self._open_search_placeholder,
+            command=self._open_search_frame,
         )
         self.btn_search.pack(side="right", padx=4)
         _Tooltip(self.btn_search, "Search for players across the dataset")
@@ -427,7 +482,6 @@ class ScoutIQ(ctk.CTk):
 
             ctk.CTkLabel(row, text=attr, font=(FONT_FAMILY, FONT_SIZE_SMALL)).pack(side="left", padx=5)
 
-            # Using existing _build_stars_frame method
             self._build_stars_frame(row, rating).pack(side="right", padx=5, pady=2)
 
     def build_main_layout(self) -> None:
@@ -600,7 +654,7 @@ class ScoutIQ(ctk.CTk):
                 rating_color = OPERATION_BUTTON_COLOR
         else:
             rating_text = "—"
-            rating_color = "#e8edf3"  # Default fallback color when empty
+            rating_color = "#e8edf3"
         self.avg_rating_label.configure(text=rating_text, text_color=rating_color)
 
     def _open_tactical_view(self) -> None:
@@ -613,19 +667,962 @@ class ScoutIQ(ctk.CTk):
             pass
         self._refresh_ui()
 
-    def _open_search_placeholder(self) -> None:
-        """Open a placeholder search window for future implementation."""
+    def _open_search_frame(self) -> None:
+        """Replace the main tactical view with the in-place player search panel."""
+        if hasattr(self, "full_profile_frame") and self.full_profile_frame:
+            self.full_profile_frame.destroy()
+            self.full_profile_frame = None
+        if hasattr(self, "search_view_frame") and self.search_view_frame:
+            self.search_view_frame.destroy()
+            self.search_view_frame = None
+
+        try:
+            self.left_div.grid_forget()
+            self.right_div.grid_forget()
+        except tk.TclError:
+            pass
+
+        self.search_view_frame = ctk.CTkFrame(
+            self.main_container,
+            fg_color=RIGHT_PANEL_BG_COLOR,
+            corner_radius=8,
+            border_width=1,
+            border_color=ROW_BORDER_COLOR,
+        )
+        self.search_view_frame.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        self.search_view_frame.grid_rowconfigure(3, weight=1)
+        self.search_view_frame.grid_columnconfigure(0, weight=1)
+
+        search_bar_row = ctk.CTkFrame(self.search_view_frame, fg_color="transparent")
+        search_bar_row.grid(row=0, column=0, sticky="ew", padx=16, pady=14)
+        search_bar_row.grid_columnconfigure(0, weight=1)
+
+        self.search_name_entry = ctk.CTkEntry(
+            search_bar_row,
+            placeholder_text="Search by player name...",
+            height=36,
+            font=(FONT_FAMILY, FONT_SIZE_BODY),
+            border_color=ROW_BORDER_COLOR,
+            fg_color=FILE_GROUP_BG_COLOR,
+        )
+        self.search_name_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        if self._search_query:
+            self.search_name_entry.insert(0, self._search_query)
+
+        active_count = len(self.search_criteria)
+        criteria_label = "\u2699\u2002Criteria" + (f" ({active_count})" if active_count else "")
+        self.criteria_btn = ctk.CTkButton(
+            search_bar_row,
+            text=criteria_label,
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            height=36,
+            width=140,
+            font=(FONT_FAMILY, FONT_SIZE_BODY),
+            command=self._open_criteria_dialog,
+        )
+        self.criteria_btn.grid(row=0, column=1, padx=(0, 8))
+
+        ctk.CTkButton(
+            search_bar_row,
+            text="Search",
+            fg_color=OPERATION_BUTTON_COLOR,
+            hover_color=OPERATION_BUTTON_HOVER_COLOR,
+            height=36,
+            width=90,
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+            command=self._run_player_search,
+        ).grid(row=0, column=2)
+
+        self.criteria_chips_outer = ctk.CTkFrame(self.search_view_frame, fg_color="transparent")
+        self.criteria_chips_outer.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 4))
+        self._update_criteria_chips()
+
+        ctk.CTkFrame(self.search_view_frame, height=1, fg_color=WINDOW_CHANGE_BUTTON_COLOR).grid(
+            row=2, column=0, sticky="ew"
+        )
+
+        self.search_results_scroll = ctk.CTkScrollableFrame(
+            self.search_view_frame,
+            fg_color="transparent",
+        )
+        self.search_results_scroll.grid(row=3, column=0, sticky="nsew", padx=5, pady=(8, 0))
+
+        self.search_pagination_bar = ctk.CTkFrame(self.search_view_frame, fg_color="transparent", height=44)
+        self.search_pagination_bar.grid(row=4, column=0, sticky="ew", padx=16, pady=(4, 10))
+        self.search_pagination_bar.grid_columnconfigure(1, weight=1)
+
+        self._search_origin = "search"
+        if not self._search_total_results:
+            self._search_total_results = self.data_handler.players
+            self._search_page = 1
+        self._render_search_page()
+
+        self.search_name_entry.bind("<Return>", lambda _e: self._run_player_search())
+        self.after(50, self.search_name_entry.focus_set)
+
+    def _run_player_search(self) -> None:
+        """Execute player search with cache; reset to page 1 on new queries."""
+        query = ""
+        if hasattr(self, "search_name_entry") and self.search_name_entry.winfo_exists():
+            query = self.search_name_entry.get().strip()
+        self._search_query = query
+
+        cache_key: tuple = (
+            query.lower(),
+            frozenset((k, str(v)) for k, v in self.search_criteria.items()),
+        )
+        if cache_key in self._search_results_cache:
+            results = self._search_results_cache[cache_key]
+        else:
+            base: list[dict] = self.data_handler.search_players_by_name(query) if query else self.data_handler.players
+
+            stat_criteria = {k: v for k, v in self.search_criteria.items() if k != "POSITION"}
+            position_filter: str | None = self.search_criteria.get("POSITION")  # type: ignore[assignment]
+
+            results = [
+                p
+                for p in base
+                if all(p.get(k) is not None and p.get(k) >= v for k, v in stat_criteria.items())  # type: ignore[operator]
+                and (not position_filter or p.get("POSITION") == position_filter)
+            ]
+
+            if len(self._search_results_cache) >= SEARCH_RESULTS_CACHE_SIZE:
+                self._search_results_cache.pop(next(iter(self._search_results_cache)))
+            self._search_results_cache[cache_key] = results
+
+        self._last_search_results = results
+        self._search_total_results = results
+        self._search_page = 1
+        self._render_search_page()
+
+    def _render_search_page(self) -> None:
+        """Render the current page of search results and rebuild the pagination bar."""
+        if not hasattr(self, "search_results_scroll") or not self.search_results_scroll.winfo_exists():
+            return
+
+        for w in self.search_results_scroll.winfo_children():
+            w.destroy()
+
+        total = len(self._search_total_results)
+        total_pages = max(1, (total + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE)
+        self._search_page = max(1, min(self._search_page, total_pages))
+
+        if total == 0:
+            ctk.CTkLabel(
+                self.search_results_scroll,
+                text="No players found matching your criteria.",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
+                text_color=MARKET_VALUE_COLOR,
+            ).pack(expand=True, pady=40)
+        else:
+            page_players = self.data_handler.paginate_players(
+                self._search_total_results, self._search_page, SEARCH_PAGE_SIZE
+            )
+            for idx, player in enumerate(page_players):
+                self._create_search_player_row(player, idx)
+
+        if not hasattr(self, "search_pagination_bar") or not self.search_pagination_bar.winfo_exists():
+            return
+        for w in self.search_pagination_bar.winfo_children():
+            w.destroy()
+
+        if total == 0:
+            return
+
+        prev_state = "normal" if self._search_page > 1 else "disabled"
+        next_state = "normal" if self._search_page < total_pages else "disabled"
+        dim = WINDOW_CHANGE_BUTTON_COLOR
+        dim_inactive = FILE_GROUP_BG_COLOR
+
+        ctk.CTkButton(
+            self.search_pagination_bar,
+            text="\u2190  Prev",
+            width=80,
+            height=30,
+            fg_color=dim if self._search_page > 1 else dim_inactive,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            state=prev_state,
+            command=self._search_prev_page,
+        ).grid(row=0, column=0)
+
+        ctk.CTkLabel(
+            self.search_pagination_bar,
+            text=f"Page {self._search_page} / {total_pages}  \u00b7  {total:,} result{'s' if total != 1 else ''}",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL),
+            text_color=MARKET_VALUE_COLOR,
+            anchor="center",
+        ).grid(row=0, column=1, sticky="ew", padx=12)
+
+        ctk.CTkButton(
+            self.search_pagination_bar,
+            text="Next  \u2192",
+            width=80,
+            height=30,
+            fg_color=dim if self._search_page < total_pages else dim_inactive,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            state=next_state,
+            command=self._search_next_page,
+        ).grid(row=0, column=2)
+
+    def _search_prev_page(self) -> None:
+        """Navigate to the previous results page."""
+        if self._search_page > 1:
+            self._search_page -= 1
+            self._render_search_page()
+
+    def _search_next_page(self) -> None:
+        """Navigate to the next results page."""
+        total_pages = max(1, (len(self._search_total_results) + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE)
+        if self._search_page < total_pages:
+            self._search_page += 1
+            self._render_search_page()
+
+    def _create_search_player_row(self, player_data: dict, row_index: int) -> None:
+        """Build one clickable row for the search results list."""
+        position = str(player_data.get("POSITION", "?"))
+        full_name = f"{player_data.get('NAME', '')} {player_data.get('SURNAME', '')}".strip()
+        age = str(player_data.get("AGE", "?"))
+        raw_mv = int(player_data.get("MARKET VALUE", 0) or 0)
+        market_value = self.squad_rating.format_market_value(raw_mv)
+        pos_color = get_color_for_position(position)
+
+        row_bg = ROW_BG_EVEN if row_index % 2 == 0 else ROW_BG_ODD
+        row_hover = ROW_HOVER_EVEN if row_index % 2 == 0 else ROW_HOVER_ODD
+
+        row = ctk.CTkFrame(
+            self.search_results_scroll,
+            fg_color=row_bg,
+            border_width=1,
+            border_color=ROW_BORDER_COLOR,
+            corner_radius=ROW_CORNER_RADIUS,
+            cursor=CURSOR_HAND,
+        )
+        row.pack(fill="x", pady=3, padx=ROW_PAD_X)
+
+        def _on_enter(_e: tk.Event) -> None:
+            if row.winfo_exists():
+                row.configure(fg_color=row_hover)
+
+        def _on_leave(_e: tk.Event) -> None:
+            if row.winfo_exists():
+                row.configure(fg_color=row_bg)
+
+        ctk.CTkLabel(
+            row,
+            text=position,
+            fg_color=pos_color,
+            width=ROW_POSITION_BADGE_WIDTH,
+            height=ROW_POSITION_BADGE_HEIGHT,
+            corner_radius=ROW_POSITION_BADGE_RADIUS,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color="#ffffff",
+        ).pack(side="left", padx=(10, 10), pady=ROW_PAD_Y)
+
+        name_label = ctk.CTkLabel(
+            row,
+            text=full_name,
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+            text_color="#e8edf3",
+            anchor="w",
+        )
+        name_label.pack(side="left", fill="x", expand=True)
+
+        assign_lbl = ctk.CTkLabel(
+            row,
+            text="+ Squad",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color=OPERATION_BUTTON_COLOR,
+            fg_color=FILE_GROUP_BG_COLOR,
+            corner_radius=4,
+            cursor=CURSOR_HAND,
+            padx=6,
+            pady=2,
+        )
+        assign_lbl.pack(side="right", padx=(0, 8))
+
+        def on_assign(_e: tk.Event) -> str:
+            self._open_slot_picker(player_data, position)
+            return "break"
+
+        assign_lbl.bind("<Button-1>", on_assign)
+
+        right_frame = ctk.CTkFrame(row, fg_color="transparent")
+        right_frame.pack(side="right", padx=(0, 16))
+
+        mv_label = ctk.CTkLabel(
+            right_frame,
+            text=f"\u20ac{market_value}",
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+            text_color=PROFILE_MV_VALUE_COLOR,
+            width=80,
+            anchor="e",
+        )
+        mv_label.pack(side="right", padx=(12, 0))
+
+        age_label = ctk.CTkLabel(
+            right_frame,
+            text=f"{age} yr",
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+            text_color=PROFILE_AGE_VALUE_COLOR,
+            width=46,
+            anchor="e",
+        )
+        age_label.pack(side="right")
+
+        player_id = int(player_data.get("ID", 0))
+        is_watching = self._is_in_watchlist(player_id)
+        watch_lbl = ctk.CTkLabel(
+            row,
+            text="★" if is_watching else "☆",
+            font=(FONT_FAMILY, FONT_SIZE_BODY),
+            text_color=WATCHLIST_STAR_ACTIVE_COLOR if is_watching else WATCHLIST_STAR_INACTIVE_COLOR,
+            cursor=CURSOR_HAND,
+            width=24,
+        )
+        watch_lbl.pack(side="right", padx=(0, 4))
+
+        def toggle_watch(_e: tk.Event) -> str:
+            pid = int(player_data.get("ID", 0))
+            is_now = self._toggle_watchlist(pid)
+            watch_lbl.configure(
+                text="★" if is_now else "☆",
+                text_color=WATCHLIST_STAR_ACTIVE_COLOR if is_now else WATCHLIST_STAR_INACTIVE_COLOR,
+            )
+            if self._search_origin == "watchlist" and not is_now:
+                self._search_total_results = [p for p in self._search_total_results if int(p.get("ID", -1)) != pid]
+                self._render_search_page()
+            return "break"
+
+        watch_lbl.bind("<Button-1>", toggle_watch)
+
+        def open_profile(_e: tk.Event) -> None:
+            evaluated = self.squad_rating.evaluate_player_for_slot(player_data, position)
+            self._show_player_profile(player_data, evaluated, origin=self._search_origin)
+
+        for widget in [row, name_label, age_label, mv_label]:
+            widget.bind("<Button-1>", open_profile)
+            widget.bind("<Enter>", _on_enter)
+            widget.bind("<Leave>", _on_leave)
+
+    def _update_criteria_chips(self) -> None:
+        """Refresh the active criteria chips row beneath the search bar."""
+        if not hasattr(self, "criteria_chips_outer") or not self.criteria_chips_outer.winfo_exists():
+            return
+        for w in self.criteria_chips_outer.winfo_children():
+            w.destroy()
+        if not self.search_criteria:
+            return
+
+        for attr, value in self.search_criteria.items():
+            chip = ctk.CTkFrame(
+                self.criteria_chips_outer,
+                fg_color=SEARCH_CHIP_BG_COLOR,
+                corner_radius=12,
+            )
+            chip.pack(side="left", padx=(0, 5), pady=2)
+
+            chip_text = f"Pos: {value}" if attr == "POSITION" else f"{attr.title()} \u2265{value}"
+            ctk.CTkLabel(
+                chip,
+                text=chip_text,
+                font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                text_color=SEARCH_CHIP_TEXT_COLOR,
+            ).pack(side="left", padx=(8, 2), pady=3)
+
+            close_lbl = ctk.CTkLabel(
+                chip,
+                text=" \u2715",
+                font=(FONT_FAMILY, FONT_SIZE_SMALL),
+                text_color=SEARCH_CHIP_TEXT_COLOR,
+                cursor=CURSOR_HAND,
+            )
+            close_lbl.pack(side="left", padx=(0, 6), pady=3)
+            close_lbl.bind("<Button-1>", lambda _e, a=attr: self._remove_criteria_chip(a))
+
+    def _remove_criteria_chip(self, attr: str) -> None:
+        """Remove a single criteria chip and refresh the chips and button label."""
+        self.search_criteria.pop(attr, None)
+        self._update_criteria_chips()
+        self._update_criteria_button()
+
+    def _update_criteria_button(self) -> None:
+        """Sync the Criteria button label with the current count of active criteria."""
+        if not hasattr(self, "criteria_btn") or not self.criteria_btn.winfo_exists():
+            return
+        count = len(self.search_criteria)
+        text = "\u2699\u2002Criteria" + (f" ({count})" if count else "")
+        self.criteria_btn.configure(text=text)
+
+    def _load_watchlist(self) -> None:
+        """Load watchlist player IDs from disk."""
+        try:
+            with Path(WATCHLIST_PATH).open(encoding="utf-8") as f:  # type: ignore[attr-defined]
+                data = json.load(f)
+            if isinstance(data, list):
+                self._watchlist = {int(x) for x in data if str(x).isdigit()}
+        except OSError, json.JSONDecodeError, ValueError:
+            self._watchlist = set()
+
+    def _save_watchlist(self) -> None:
+        """Persist current watchlist to disk."""
+        try:
+            with Path(WATCHLIST_PATH).open(mode="w", encoding="utf-8") as f:  # type: ignore[attr-defined]
+                json.dump(sorted(self._watchlist), f, indent=2)
+        except OSError:
+            show_status(self.status_label, self.after, "Failed to save watchlist.", is_error=True)
+
+    def _is_in_watchlist(self, player_id: int) -> bool:
+        return int(player_id) in self._watchlist
+
+    def _toggle_watchlist(self, player_id: int) -> bool:
+        """Toggle player in/out of watchlist. Returns True if now in watchlist."""
+        pid = int(player_id)
+        if pid in self._watchlist:
+            self._watchlist.discard(pid)
+            self._save_watchlist()
+            return False
+        self._watchlist.add(pid)
+        self._save_watchlist()
+        return True
+
+    def _toggle_watchlist_profile(self, player_id: int) -> None:
+        """Toggle watchlist from the profile top bar and update the button."""
+        is_now = self._toggle_watchlist(player_id)
+        if hasattr(self, "_profile_watch_btn") and self._profile_watch_btn and self._profile_watch_btn.winfo_exists():
+            self._profile_watch_btn.configure(
+                text="\u2605  Watching" if is_now else "\u2606  Watchlist",
+                fg_color=WATCHLIST_STAR_ACTIVE_COLOR if is_now else WINDOW_CHANGE_BUTTON_COLOR,
+                text_color="#1a1a1a" if is_now else PROFILE_ATTR_DEFAULT_COLOR,
+                hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            )
+        show_status(self.status_label, self.after, "Added to watchlist" if is_now else "Removed from watchlist")
+
+    def _open_player_edit_dialog(self, player_data: dict, origin: str) -> None:  # noqa: PLR0915
+        """Open FM-style attribute editor. Validates, saves to CSV, refreshes profile."""
+        player_id = int(player_data.get("ID", 0))
+        full_name = f"{player_data.get('NAME', '')} {player_data.get('SURNAME', '')}".strip()
+        position = str(player_data.get("POSITION", ""))
+
         dialog = ctk.CTkToplevel(self)
-        dialog.title("Search Player")
-        dialog.geometry("420x200")
+        dialog.title(f"Edit \u2014 {full_name}")
+        dialog.geometry("680x600")
         prepare_dialog(dialog, self)
 
-        label = ctk.CTkLabel(
-            dialog,
-            text="Search UI will be implemented in a future update.",
-            font=(FONT_FAMILY, FONT_SIZE_BODY),
+        edit_groups: dict[str, list[str]] = {
+            "Technical": [
+                "FINISHING",
+                "DRIBBLING",
+                "FIRST TOUCH",
+                "HEADING",
+                "MARKING",
+                "CORNERS",
+                "CROSSING",
+                "PASSING",
+                "PENALTY TAKING",
+                "FREE KICK TAKING",
+                "TECHNIQUE",
+                "TACKLING",
+                "LONG SHOTS",
+                "LONG THROWS",
+            ],
+            "Mental": [
+                "AGGRESSION",
+                "BRAVERY",
+                "WORK RATE",
+                "DECISIONS",
+                "DETERMINATION",
+                "CONCENTRATION",
+                "LEADERSHIP",
+                "ANTICIPATION",
+                "FLAIR",
+                "POSITIONING",
+                "COMPOSURE",
+                "TEAMWORK",
+                "OFF THE BALL",
+                "VISION",
+            ],
+            "Physical": [
+                "AGILITY",
+                "STAMINA",
+                "BALANCE",
+                "STRENGTH",
+                "PACE",
+                "ACCELERATION",
+                "NATURAL FITNESS",
+                "JUMPING REACH",
+            ],
+            "Goalkeeping": ["GOALKEEPING ABILITY"],
+        }
+
+        name_hdr = ctk.CTkFrame(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        name_hdr.pack(fill="x", padx=12, pady=(12, 6))
+
+        ctk.CTkLabel(
+            name_hdr,
+            text=full_name,
+            font=(FONT_FAMILY, FONT_SIZE_H2, "bold"),
+            text_color=PROFILE_ATTR_DEFAULT_COLOR,
+        ).pack(side="left", padx=16, pady=10)
+
+        pos_color = get_color_for_position(position)
+        ctk.CTkLabel(
+            name_hdr,
+            text=f"  {position}  ",
+            fg_color=pos_color,
+            text_color="#ffffff",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            corner_radius=4,
+        ).pack(side="left", padx=(0, 16), pady=10)
+
+        gen_frame = ctk.CTkFrame(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        gen_frame.pack(fill="x", padx=12, pady=(0, 6))
+
+        ctk.CTkLabel(
+            gen_frame,
+            text="GENERAL",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color=OPERATION_BUTTON_COLOR,
+        ).grid(row=0, column=0, columnspan=4, sticky="w", padx=16, pady=(8, 4))
+
+        age_var = tk.StringVar(value=str(player_data.get("AGE", "")))
+        ctk.CTkLabel(
+            gen_frame, text="Age", font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"), text_color=MARKET_VALUE_COLOR
+        ).grid(row=1, column=0, padx=(16, 6), pady=(0, 10))
+        ctk.CTkEntry(gen_frame, textvariable=age_var, width=70, height=30, font=(FONT_FAMILY, FONT_SIZE_BODY)).grid(
+            row=1, column=1, padx=(0, 24), pady=(0, 10)
         )
-        label.pack(expand=True, padx=20, pady=20)
+
+        raw_mv = int(player_data.get("MARKET VALUE", 0) or 0)
+        mv_var = tk.StringVar(value=f"{raw_mv / 1_000_000:.2f}")
+        ctk.CTkLabel(
+            gen_frame,
+            text="Market Value (\u20acM)",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color=MARKET_VALUE_COLOR,
+        ).grid(row=1, column=2, padx=(0, 6), pady=(0, 10))
+        ctk.CTkEntry(gen_frame, textvariable=mv_var, width=100, height=30, font=(FONT_FAMILY, FONT_SIZE_BODY)).grid(
+            row=1, column=3, padx=(0, 16), pady=(0, 10)
+        )
+
+        tabs = ctk.CTkTabview(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        tabs.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+
+        edit_vars: dict[str, tk.IntVar] = {}
+
+        for group_name, attrs in edit_groups.items():
+            tab_frame = tabs.add(group_name)
+            scroll = ctk.CTkScrollableFrame(tab_frame, fg_color="transparent")
+            scroll.pack(fill="both", expand=True)
+            scroll.grid_columnconfigure(1, weight=1)
+
+            for row_idx, attr in enumerate(attrs):
+                current = int(player_data.get(attr, 10) or 10)
+                var = tk.IntVar(value=current)
+                edit_vars[attr] = var
+
+                ctk.CTkLabel(
+                    scroll,
+                    text=attr.title(),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    text_color=PROFILE_ATTR_DEFAULT_COLOR,
+                    width=160,
+                    anchor="w",
+                ).grid(row=row_idx, column=0, sticky="w", padx=(12, 4), pady=3)
+
+                val_lbl = ctk.CTkLabel(
+                    scroll,
+                    text=str(current),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    text_color=get_profile_attribute_color(str(current)),
+                    width=28,
+                    anchor="e",
+                )
+
+                def _on_slide(v: float, lbl: ctk.CTkLabel = val_lbl, ivar: tk.IntVar = var) -> None:
+                    iv = round(v)
+                    ivar.set(iv)
+                    lbl.configure(text=str(iv), text_color=get_profile_attribute_color(str(iv)))
+
+                ctk.CTkSlider(
+                    scroll,
+                    from_=1,
+                    to=20,
+                    variable=var,
+                    width=200,
+                    command=_on_slide,
+                    button_color=OPERATION_BUTTON_COLOR,
+                    button_hover_color=OPERATION_BUTTON_HOVER_COLOR,
+                    progress_color=OPERATION_BUTTON_COLOR,
+                ).grid(row=row_idx, column=1, sticky="ew", padx=4, pady=3)
+                val_lbl.grid(row=row_idx, column=2, sticky="e", padx=(2, 12), pady=3)
+
+        btn_row = ctk.CTkFrame(dialog, fg_color="transparent")
+        btn_row.pack(fill="x", padx=12, pady=(0, 12))
+
+        def save_changes() -> None:
+            updates: dict = {}
+            age_str = age_var.get().strip()
+            if not age_str.isdigit() or int(age_str) < 1:
+                show_status(
+                    self.status_label, self.after, "Invalid age \u2014 must be a positive integer.", is_error=True
+                )
+                return
+            updates["AGE"] = int(age_str)
+            try:
+                mv_float = float(mv_var.get().strip().replace(",", "."))
+            except ValueError:
+                show_status(
+                    self.status_label,
+                    self.after,
+                    "Invalid market value \u2014 enter a number in millions.",
+                    is_error=True,
+                )
+                return
+            if mv_float < 0:
+                show_status(self.status_label, self.after, "Market value cannot be negative.", is_error=True)
+                return
+            updates["MARKET VALUE"] = int(mv_float * 1_000_000)
+            for attr_key, ivar in edit_vars.items():
+                updates[attr_key] = int(ivar.get())
+
+            try:
+                self.data_handler.update_player_info(player_id, updates)
+                self.data_handler.save_dataset({})
+            except ScoutIQError as exc:
+                show_status(self.status_label, self.after, f"Save failed: {exc}", is_error=True)
+                return
+
+            self._search_results_cache.clear()
+            self._refresh_ui()
+
+            updated_data = self.data_handler.get_player_info(player_id)
+            updated_eval = self.squad_rating.evaluate_player_for_slot(updated_data, position)
+            show_status(self.status_label, self.after, f"Saved changes for {full_name}")
+            dialog.destroy()
+            self._show_player_profile(updated_data, updated_eval, origin=origin)
+
+        ctk.CTkButton(
+            btn_row,
+            text="Cancel",
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            width=100,
+            command=dialog.destroy,
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            btn_row,
+            text="Save Changes",
+            fg_color=OPERATION_BUTTON_COLOR,
+            hover_color=OPERATION_BUTTON_HOVER_COLOR,
+            width=120,
+            command=save_changes,
+        ).pack(side="right")
+
+    def _clear_watchlist(self) -> None:
+        """Remove all players from the watchlist and refresh the watchlist view."""
+        self._watchlist.clear()
+        self._save_watchlist()
+        self._search_total_results = []
+        self._search_page = 1
+        self._render_search_page()
+        show_status(self.status_label, self.after, "Watchlist cleared.")
+
+    def _open_watchlist_frame(self) -> None:
+        """Open the watchlist view, reusing the search frame infrastructure."""
+        if hasattr(self, "full_profile_frame") and self.full_profile_frame:
+            self.full_profile_frame.destroy()
+            self.full_profile_frame = None
+        if hasattr(self, "search_view_frame") and self.search_view_frame:
+            self.search_view_frame.destroy()
+            self.search_view_frame = None
+        try:
+            self.left_div.grid_forget()
+            self.right_div.grid_forget()
+        except tk.TclError:
+            pass
+
+        self._search_origin = "watchlist"
+
+        self.search_view_frame = ctk.CTkFrame(
+            self.main_container,
+            fg_color=RIGHT_PANEL_BG_COLOR,
+            corner_radius=8,
+            border_width=1,
+            border_color=ROW_BORDER_COLOR,
+        )
+        self.search_view_frame.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        self.search_view_frame.grid_rowconfigure(3, weight=1)
+        self.search_view_frame.grid_columnconfigure(0, weight=1)
+
+        wl_header = ctk.CTkFrame(self.search_view_frame, fg_color="transparent")
+        wl_header.grid(row=0, column=0, sticky="ew", padx=16, pady=14)
+        wl_header.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            wl_header,
+            text="\u2605  Watchlist",
+            font=(FONT_FAMILY, FONT_SIZE_H2, "bold"),
+            text_color=WATCHLIST_STAR_ACTIVE_COLOR,
+        ).grid(row=0, column=0, sticky="w")
+
+        ctk.CTkButton(
+            wl_header,
+            text="Clear All",
+            width=90,
+            height=32,
+            fg_color=STATUS_ERROR_COLOR,
+            hover_color="#c0392b",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            command=self._clear_watchlist,
+        ).grid(row=0, column=2)
+
+        ctk.CTkFrame(self.search_view_frame, height=1, fg_color=WINDOW_CHANGE_BUTTON_COLOR).grid(
+            row=2, column=0, sticky="ew"
+        )
+
+        self.search_results_scroll = ctk.CTkScrollableFrame(self.search_view_frame, fg_color="transparent")
+        self.search_results_scroll.grid(row=3, column=0, sticky="nsew", padx=5, pady=(8, 0))
+
+        self.search_pagination_bar = ctk.CTkFrame(self.search_view_frame, fg_color="transparent", height=44)
+        self.search_pagination_bar.grid(row=4, column=0, sticky="ew", padx=16, pady=(4, 10))
+        self.search_pagination_bar.grid_columnconfigure(1, weight=1)
+
+        wl_players = [p for p in self.data_handler.players if self._is_in_watchlist(int(p.get("ID", -1)))]
+        self._search_total_results = wl_players
+        self._search_page = 1
+        self._render_search_page()
+
+    def _open_criteria_dialog(self) -> None:  # noqa: PLR0915, C901
+        """Open an FM24-style criteria selection dialog with attribute sliders."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Search Criteria")
+        dialog.geometry("700x540")
+        prepare_dialog(dialog, self)
+
+        working_criteria: dict[str, Any] = dict(self.search_criteria)
+        position_var = tk.StringVar(value=str(working_criteria.get("POSITION", "Any")))
+
+        main = ctk.CTkFrame(dialog, fg_color="transparent")
+        main.pack(fill="both", expand=True, padx=12, pady=(12, 6))
+        main.grid_columnconfigure(0, weight=1, uniform="col")
+        main.grid_columnconfigure(1, weight=1, uniform="col")
+        main.grid_rowconfigure(0, weight=1)
+
+        left_scroll = ctk.CTkScrollableFrame(
+            main,
+            label_text="  Attributes",
+            label_font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            fg_color=FILE_GROUP_BG_COLOR,
+            corner_radius=8,
+            border_width=1,
+            border_color=ROW_BORDER_COLOR,
+        )
+        left_scroll.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+
+        right_scroll = ctk.CTkScrollableFrame(
+            main,
+            label_text="  Selected Criteria",
+            label_font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            fg_color=FILE_GROUP_BG_COLOR,
+            corner_radius=8,
+            border_width=1,
+            border_color=ROW_BORDER_COLOR,
+        )
+        right_scroll.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        attr_buttons: dict[str, ctk.CTkButton] = {}
+
+        def refresh_right() -> None:
+            for w in right_scroll.winfo_children():
+                w.destroy()
+            stat_items = {k: v for k, v in working_criteria.items() if k != "POSITION"}
+            if not stat_items:
+                ctk.CTkLabel(
+                    right_scroll,
+                    text="No criteria selected.\nClick attributes on the left\nto add filters.",
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL),
+                    text_color=MARKET_VALUE_COLOR,
+                    justify="center",
+                ).pack(expand=True, pady=30)
+                return
+            for attr, min_val in list(stat_items.items()):
+                row_frame = ctk.CTkFrame(
+                    right_scroll,
+                    fg_color=FILE_GROUP_BG_COLOR,
+                    border_width=1,
+                    border_color=ROW_BORDER_COLOR,
+                    corner_radius=6,
+                )
+                row_frame.pack(fill="x", pady=3, padx=4)
+
+                ctk.CTkLabel(
+                    row_frame,
+                    text=attr.title(),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    text_color=PROFILE_ATTR_DEFAULT_COLOR,
+                    width=130,
+                    anchor="w",
+                ).pack(side="left", padx=(8, 4), pady=6)
+
+                val_var = tk.IntVar(value=min_val)
+                val_label = ctk.CTkLabel(
+                    row_frame,
+                    text=str(min_val),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    text_color=SEARCH_CHIP_TEXT_COLOR,
+                    width=22,
+                    anchor="e",
+                )
+
+                def _on_slide(
+                    v: float,
+                    a: str = attr,
+                    lbl: ctk.CTkLabel = val_label,
+                ) -> None:
+                    iv = round(v)
+                    working_criteria[a] = iv
+                    lbl.configure(text=str(iv))
+
+                ctk.CTkSlider(
+                    row_frame,
+                    from_=CRITERIA_SLIDER_MIN,
+                    to=CRITERIA_SLIDER_MAX,
+                    variable=val_var,
+                    width=110,
+                    command=_on_slide,
+                    button_color=OPERATION_BUTTON_COLOR,
+                    button_hover_color=OPERATION_BUTTON_HOVER_COLOR,
+                    progress_color=OPERATION_BUTTON_COLOR,
+                ).pack(side="left", padx=4)
+                val_label.pack(side="left", padx=(2, 4))
+
+                def _remove(a: str = attr) -> None:
+                    del working_criteria[a]
+                    refresh_right()
+                    refresh_left_buttons()
+
+                ctk.CTkButton(
+                    row_frame,
+                    text="\u2715",
+                    width=26,
+                    height=26,
+                    corner_radius=13,
+                    fg_color=STATUS_ERROR_COLOR,
+                    hover_color="#c0392b",
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    command=_remove,
+                ).pack(side="right", padx=(4, 6), pady=4)
+
+        def refresh_left_buttons() -> None:
+            for a, btn in attr_buttons.items():
+                if a in working_criteria:
+                    btn.configure(
+                        fg_color=OPERATION_BUTTON_COLOR,
+                        hover_color=OPERATION_BUTTON_HOVER_COLOR,
+                    )
+                else:
+                    btn.configure(
+                        fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+                        hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+                    )
+
+        def toggle_attr(a: str) -> None:
+            if a in working_criteria:
+                del working_criteria[a]
+            else:
+                working_criteria[a] = CRITERIA_DEFAULT_MIN_VALUE
+            refresh_right()
+            refresh_left_buttons()
+
+        pos_header = ctk.CTkFrame(left_scroll, fg_color="transparent")
+        pos_header.pack(fill="x", padx=4, pady=(6, 10))
+        ctk.CTkLabel(
+            pos_header,
+            text="POSITION",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color=OPERATION_BUTTON_COLOR,
+            anchor="w",
+        ).pack(anchor="w", padx=4, pady=(0, 3))
+
+        def _on_position_change(val: str) -> None:
+            if val == "Any":
+                working_criteria.pop("POSITION", None)
+            else:
+                working_criteria["POSITION"] = val  # type: ignore[assignment]
+
+        pos_options = ["Any", *sorted(VALID_POSITIONS)]
+        ctk.CTkOptionMenu(
+            pos_header,
+            values=pos_options,
+            variable=position_var,
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            button_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            button_hover_color=WINDOW_CHANGE_BUTTON_COLOR,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL),
+            command=_on_position_change,
+        ).pack(fill="x", padx=4)
+
+        for group_name, attrs in SEARCH_CRITERIA_GROUPS.items():
+            ctk.CTkLabel(
+                left_scroll,
+                text=group_name.upper(),
+                font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                text_color=OPERATION_BUTTON_COLOR,
+                anchor="w",
+            ).pack(anchor="w", padx=8, pady=(8, 2))
+            for attr in attrs:
+                is_active = attr in working_criteria
+                btn = ctk.CTkButton(
+                    left_scroll,
+                    text=attr.title(),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL),
+                    height=28,
+                    fg_color=OPERATION_BUTTON_COLOR if is_active else WINDOW_CHANGE_BUTTON_COLOR,
+                    hover_color=OPERATION_BUTTON_HOVER_COLOR if is_active else WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+                    anchor="w",
+                    command=lambda a=attr: toggle_attr(a),
+                )
+                btn.pack(fill="x", padx=4, pady=2)
+                attr_buttons[attr] = btn
+
+        refresh_right()
+
+        btn_row = ctk.CTkFrame(dialog, fg_color="transparent")
+        btn_row.pack(fill="x", padx=12, pady=(0, 12))
+
+        def clear_all() -> None:
+            working_criteria.clear()
+            position_var.set("Any")
+            refresh_right()
+            refresh_left_buttons()
+
+        ctk.CTkButton(
+            btn_row,
+            text="Clear All",
+            fg_color=STATUS_ERROR_COLOR,
+            hover_color="#c0392b",
+            width=100,
+            command=clear_all,
+        ).pack(side="left")
+
+        def apply_criteria() -> None:
+            self.search_criteria = dict(working_criteria)
+            self._update_criteria_chips()
+            self._update_criteria_button()
+            dialog.destroy()
+
+        ctk.CTkButton(
+            btn_row,
+            text="Apply",
+            fg_color=OPERATION_BUTTON_COLOR,
+            hover_color=OPERATION_BUTTON_HOVER_COLOR,
+            width=100,
+            command=apply_criteria,
+        ).pack(side="right")
 
     def _create_player_row(  # noqa: PLR0915, C901
         self,
@@ -648,6 +1645,7 @@ class ScoutIQ(ctk.CTk):
             fg_color=row_bg,
             border_width=1,
             border_color=row_border,
+            corner_radius=ROW_CORNER_RADIUS,
         )
         row.pack(fill="x", pady=ROW_PAD_Y, padx=ROW_PAD_X)
 
@@ -666,12 +1664,13 @@ class ScoutIQ(ctk.CTk):
             row,
             text=req_pos,
             fg_color=get_color_for_position(req_pos),
-            width=35,
-            corner_radius=4,
+            width=ROW_POSITION_BADGE_WIDTH,
+            height=ROW_POSITION_BADGE_HEIGHT,
+            corner_radius=ROW_POSITION_BADGE_RADIUS,
             font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-        ).pack(side="left", padx=(8, 10), pady=ROW_PAD_Y)
+        ).pack(side="left", padx=(8, 6), pady=ROW_PAD_Y)
 
-        swap_label = ctk.CTkLabel(row, text="", image=self.swap_icon, width=20, height=20)
+        swap_label = ctk.CTkLabel(row, text="", image=self.swap_icon, width=20, height=20, cursor=CURSOR_HAND)
         swap_label.pack(side="left", padx=(0, 10))
         _Tooltip(swap_label, "Change required position for this slot")
 
@@ -683,14 +1682,20 @@ class ScoutIQ(ctk.CTk):
 
         has_player_image = bool(assigned_player and player_data and player_data.get("PLAYER IMAGE"))
         avatar_icon = self.loading_icon if (has_player_image and self.loading_icon) else self.user_icon
-        avatar_label = ctk.CTkLabel(
+        avatar_ring_color = get_color_for_position(req_pos) if assigned_player else ROW_BORDER_COLOR
+        avatar_ring = ctk.CTkFrame(
             row,
-            text="",
-            image=avatar_icon,
-            width=AVATAR_SIZE[0],
-            height=AVATAR_SIZE[1],
+            width=AVATAR_SIZE[0] + 4,
+            height=AVATAR_SIZE[1] + 4,
+            fg_color="transparent",
+            border_width=1,
+            border_color=avatar_ring_color,
+            corner_radius=ROW_AVATAR_RING_RADIUS,
         )
-        avatar_label.pack(side="left", padx=(0, 10))
+        avatar_ring.pack(side="left", padx=(0, 10))
+        avatar_ring.pack_propagate(flag=False)
+        avatar_label = ctk.CTkLabel(avatar_ring, text="", image=avatar_icon)
+        avatar_label.pack(expand=True, fill="both")
 
         if assigned_player and evaluated:
             avatar_url = player_data.get("PLAYER IMAGE") if player_data else None
@@ -708,43 +1713,42 @@ class ScoutIQ(ctk.CTk):
                 row,
                 text=evaluated["player_name"],
                 font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
-                text_color="#e8edf3",
+                text_color=PROFILE_ATTR_DEFAULT_COLOR,
             )
             name_label.pack(side="left")
             stats_frame: ctk.CTkFrame = ctk.CTkFrame(row, fg_color="transparent")
-            stats_frame.pack(side="right", padx=(0, 8))
+            stats_frame.pack(side="right", padx=(0, 12))
 
             ctk.CTkLabel(
                 stats_frame,
-                text=evaluated["market_value"],
-                font=(FONT_FAMILY, FONT_SIZE_SMALL),
+                text=f"{evaluated['market_value']}",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
                 text_color=MARKET_VALUE_COLOR,
             ).pack(anchor="e")
 
             stars_frame = self._build_stars_frame(stats_frame, evaluated["stars"])
             stars_frame.pack(anchor="e", pady=(2, 0))
 
-            # Pop open full-screen profile view layout when active row elements are left-clicked
             def open_profile(_event: tk.Event) -> None:
                 self._show_player_profile(player_data, evaluated)
 
-            for widget in [row, avatar_label, name_label]:
+            for widget in [row, avatar_ring, avatar_label, name_label]:
                 widget.bind("<Button-1>", open_profile)
                 widget.bind("<Enter>", _on_enter)
                 widget.bind("<Leave>", _on_leave)
         else:
             name_label = ctk.CTkLabel(
                 row,
-                text="Click to assign player",
-                font=(FONT_FAMILY, FONT_SIZE_BODY),
-                text_color="#6b7a8d",
+                text="+  Assign player",
+                font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+                text_color=OPERATION_BUTTON_COLOR,
             )
             name_label.pack(side="left")
 
             def open_assign_dialog(_event: tk.Event) -> None:
                 self._open_assign_dialog(slot_index, req_pos)
 
-            for widget in [row, avatar_label, name_label]:
+            for widget in [row, avatar_ring, avatar_label, name_label]:
                 widget.bind("<Button-1>", open_assign_dialog)
                 widget.bind("<Enter>", _on_enter)
                 widget.bind("<Leave>", _on_leave)
@@ -849,7 +1853,7 @@ class ScoutIQ(ctk.CTk):
         if formation_text:
             self.update_formation(formation_text)
 
-        self._draw_pitch_nodes()  # Argument removed
+        self._draw_pitch_nodes()
         self._render_squad_list()
 
     def _draw_pitch_nodes(self) -> None:
@@ -899,7 +1903,6 @@ class ScoutIQ(ctk.CTk):
             color = get_color_for_position(node.position)
             tag = f"node_{node.slot_index}"
 
-            # Node background circle
             self.pitch_canvas.create_oval(
                 x - radius,
                 y - radius,
@@ -911,12 +1914,10 @@ class ScoutIQ(ctk.CTk):
                 tags=(tag, "node"),
             )
 
-            # Position text
             self.pitch_canvas.create_text(
                 x, y, text=node.position, fill="#ffffff", font=(FONT_FAMILY, font_size, "bold"), tags=(tag, "node")
             )
 
-            # Player name label
             if node.player_name:
                 last_name = node.player_name.split()[-1]
                 name_id = self.pitch_canvas.create_text(
@@ -940,7 +1941,6 @@ class ScoutIQ(ctk.CTk):
                     )
                     self.pitch_canvas.tag_lower(bg_id, name_id)
 
-            # Bindings for interactivity
             def handle_node_click(_event: tk.Event, idx: int = node.slot_index, pos: str = node.position) -> None:
                 self._show_node_menu(_event, idx, pos)
 
@@ -1012,7 +2012,7 @@ class ScoutIQ(ctk.CTk):
         avg_rating = self.squad_rating.average_squad_rating(evaluated_players)
         self.update_squad_summary(total_value, avg_rating)
 
-    def _create_player_row(
+    def _create_player_row(  # noqa: PLR0915
         self,
         state: dict[str, Any],
         evaluated: dict[str, Any] | None,
@@ -1033,6 +2033,7 @@ class ScoutIQ(ctk.CTk):
             fg_color=row_bg,
             border_width=1,
             border_color=row_border,
+            corner_radius=ROW_CORNER_RADIUS,
         )
         row.pack(fill="x", pady=ROW_PAD_Y, padx=ROW_PAD_X)
 
@@ -1051,12 +2052,13 @@ class ScoutIQ(ctk.CTk):
             row,
             text=req_pos,
             fg_color=get_color_for_position(req_pos),
-            width=35,
-            corner_radius=4,
+            width=ROW_POSITION_BADGE_WIDTH,
+            height=ROW_POSITION_BADGE_HEIGHT,
+            corner_radius=ROW_POSITION_BADGE_RADIUS,
             font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-        ).pack(side="left", padx=(8, 10), pady=ROW_PAD_Y)
+        ).pack(side="left", padx=(8, 6), pady=ROW_PAD_Y)
 
-        swap_label = ctk.CTkLabel(row, text="", image=self.swap_icon, width=20, height=20)
+        swap_label = ctk.CTkLabel(row, text="", image=self.swap_icon, width=20, height=20, cursor=CURSOR_HAND)
         swap_label.pack(side="left", padx=(0, 10))
         _Tooltip(swap_label, "Change required position for this slot")
 
@@ -1068,14 +2070,20 @@ class ScoutIQ(ctk.CTk):
 
         has_player_image = bool(assigned_player and player_data and player_data.get("PLAYER IMAGE"))
         avatar_icon = self.loading_icon if (has_player_image and self.loading_icon) else self.user_icon
-        avatar_label = ctk.CTkLabel(
+        avatar_ring_color = get_color_for_position(req_pos) if assigned_player else ROW_BORDER_COLOR
+        avatar_ring = ctk.CTkFrame(
             row,
-            text="",
-            image=avatar_icon,
-            width=AVATAR_SIZE[0],
-            height=AVATAR_SIZE[1],
+            width=AVATAR_SIZE[0] + 4,
+            height=AVATAR_SIZE[1] + 4,
+            fg_color="transparent",
+            border_width=1,
+            border_color=avatar_ring_color,
+            corner_radius=ROW_AVATAR_RING_RADIUS,
         )
-        avatar_label.pack(side="left", padx=(0, 10))
+        avatar_ring.pack(side="left", padx=(0, 10))
+        avatar_ring.pack_propagate(flag=False)
+        avatar_label = ctk.CTkLabel(avatar_ring, text="", image=avatar_icon)
+        avatar_label.pack(expand=True, fill="both")
 
         if assigned_player and evaluated:
             avatar_url = player_data.get("PLAYER IMAGE") if player_data else None
@@ -1093,16 +2101,16 @@ class ScoutIQ(ctk.CTk):
                 row,
                 text=evaluated["player_name"],
                 font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
-                text_color="#e8edf3",
+                text_color=PROFILE_ATTR_DEFAULT_COLOR,
             )
             name_label.pack(side="left")
             stats_frame: ctk.CTkFrame = ctk.CTkFrame(row, fg_color="transparent")
-            stats_frame.pack(side="right", padx=(0, 8))
+            stats_frame.pack(side="right", padx=(0, 12))
 
             ctk.CTkLabel(
                 stats_frame,
-                text=evaluated["market_value"],
-                font=(FONT_FAMILY, FONT_SIZE_SMALL),
+                text=f"€{evaluated['market_value']}",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
                 text_color=MARKET_VALUE_COLOR,
             ).pack(anchor="e")
 
@@ -1111,16 +2119,16 @@ class ScoutIQ(ctk.CTk):
         else:
             name_label = ctk.CTkLabel(
                 row,
-                text="Click to assign player",
-                font=(FONT_FAMILY, FONT_SIZE_BODY),
-                text_color="#6b7a8d",
+                text="+  Assign player",
+                font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+                text_color=OPERATION_BUTTON_COLOR,
             )
             name_label.pack(side="left")
 
         def open_assign_dialog(_event: tk.Event) -> None:
             self._open_assign_dialog(slot_index, req_pos)
 
-        for widget in [row, avatar_label, name_label]:
+        for widget in [row, avatar_ring, avatar_label, name_label]:
             widget.bind("<Button-1>", open_assign_dialog)
             widget.bind("<Enter>", _on_enter)
             widget.bind("<Leave>", _on_leave)
@@ -1172,6 +2180,8 @@ class ScoutIQ(ctk.CTk):
             btn = ctk.CTkButton(
                 scroll,
                 text=position,
+                fg_color=TOOLTIP_BG_COLOR,
+                hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
                 state=state,
                 command=lambda p=position: self._change_slot_position(slot_index, p, dialog),
             )
@@ -1201,7 +2211,6 @@ class ScoutIQ(ctk.CTk):
             relief="flat",
         )
 
-        # Pull layout properties to check if a valid profile exists
         squad_state = self.squad_selector.get_squad_state()
         slot_state = next((s for s in squad_state if s["slot_index"] == slot_index), None)
         assigned_player = slot_state["assigned_player"] if slot_state else None
@@ -1304,26 +2313,73 @@ class ScoutIQ(ctk.CTk):
         search_entry.focus_set()
         execute_search()
 
-    def _show_player_profile(self, player_data: dict[str, Any] | None, evaluated: dict[str, Any] | None) -> None:
-        """Hide both pitch and squad list views completely to render a flat, full-height compact profile matrix."""
+    def _show_player_profile(
+        self,
+        player_data: dict[str, Any] | None,
+        evaluated: dict[str, Any] | None,
+        *,
+        origin: str = "tactical",
+    ) -> None:
+        """Hide the current view and render the full-height compact profile matrix."""
         if not player_data or not evaluated:
             return
 
-        # Hide primary layout panels from viewports
-        self.left_div.grid_forget()
-        self.right_div.grid_forget()
+        self._profile_origin = origin
+
+        if origin in ("search", "watchlist") and hasattr(self, "search_view_frame") and self.search_view_frame:
+            with contextlib.suppress(tk.TclError):
+                self.search_view_frame.grid_forget()
+        else:
+            try:
+                self.left_div.grid_forget()
+                self.right_div.grid_forget()
+            except tk.TclError:
+                pass
 
         if hasattr(self, "full_profile_frame") and self.full_profile_frame:
             self.full_profile_frame.destroy()
 
+        back_text = {"search": "\u2190 Back to Search", "watchlist": "\u2190 Back to Watchlist"}.get(
+            origin, "\u2190 Back to Tactical Pitch"
+        )
         self.full_profile_frame = build_profile_container(self.main_container)
-        build_profile_top_bar(self.full_profile_frame, self._close_player_profile)
+        top_bar = build_profile_top_bar(self.full_profile_frame, self._close_player_profile, button_text=back_text)
+
+        player_id = int(player_data.get("ID", 0))
+        is_watching = self._is_in_watchlist(player_id)
+        self._profile_watch_btn = ctk.CTkButton(
+            top_bar,
+            text="\u2605  Watching" if is_watching else "\u2606  Watchlist",
+            width=130,
+            height=30,
+            corner_radius=6,
+            fg_color=WATCHLIST_STAR_ACTIVE_COLOR if is_watching else WINDOW_CHANGE_BUTTON_COLOR,
+            text_color="#1a1a1a" if is_watching else PROFILE_ATTR_DEFAULT_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            command=lambda pid=player_id: self._toggle_watchlist_profile(pid),
+        )
+        self._profile_watch_btn.pack(side="left", padx=(12, 0))
+
+        ctk.CTkButton(
+            top_bar,
+            text="\u270f  Edit Player",
+            width=120,
+            height=30,
+            corner_radius=6,
+            fg_color=PROFILE_EDIT_BTN_COLOR,
+            hover_color=PROFILE_EDIT_BTN_HOVER,
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            command=lambda: self._open_player_edit_dialog(player_data, origin),
+        ).pack(side="left", padx=(8, 0))
+
+        profile_fallback = self.avatar_fallback_large or self.user_icon
 
         def apply_avatar(label: ctk.CTkLabel, img: ctk.CTkImage | None) -> None:
             apply_avatar_image(
                 label,
                 img,
-                user_icon=self.user_icon,
+                user_icon=profile_fallback,
                 avatar_image_refs=self.avatar_image_refs,
             )
 
@@ -1334,7 +2390,7 @@ class ScoutIQ(ctk.CTk):
             get_position_color=get_color_for_position,
             load_large_image_async=self._load_large_player_image_async,
             apply_avatar_image=apply_avatar,
-            user_icon=self.user_icon,
+            user_icon=profile_fallback,
         )
         build_profile_attributes(
             self.full_profile_frame,
@@ -1343,22 +2399,52 @@ class ScoutIQ(ctk.CTk):
         )
 
     def _close_player_profile(self) -> None:
-        """Tear down full-screen layout and re-grid original columns back to initial view specs."""
+        """Tear down the profile frame and restore the previously active view."""
         if hasattr(self, "full_profile_frame") and self.full_profile_frame:
             self.full_profile_frame.destroy()
             self.full_profile_frame = None
-        self.left_div.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        self.right_div.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+
+        if getattr(self, "_profile_origin", "tactical") in ("search", "watchlist"):
+            if hasattr(self, "search_view_frame") and self.search_view_frame:
+                try:
+                    self.search_view_frame.grid(row=0, column=0, columnspan=2, sticky="nsew")
+                except tk.TclError:
+                    if self._profile_origin == "watchlist":
+                        self._open_watchlist_frame()
+                    else:
+                        self._open_search_frame()
+            elif self._profile_origin == "watchlist":
+                self._open_watchlist_frame()
+            else:
+                self._open_search_frame()
+        else:
+            try:
+                self.left_div.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+                self.right_div.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+            except tk.TclError:
+                pass
 
     def _open_tactical_view(self) -> None:
-        """Bring the current tactical view to focus."""
+        """Bring the tactical view to focus, closing any search or profile overlays."""
         try:
             self.deiconify()
             self.lift()
             self.focus_force()
         except tk.TclError:
             pass
-        self._close_player_profile()
+        if hasattr(self, "search_view_frame") and self.search_view_frame:
+            with contextlib.suppress(tk.TclError):
+                self.search_view_frame.destroy()
+            self.search_view_frame = None
+        if hasattr(self, "full_profile_frame") and self.full_profile_frame:
+            with contextlib.suppress(tk.TclError):
+                self.full_profile_frame.destroy()
+            self.full_profile_frame = None
+        try:
+            self.left_div.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+            self.right_div.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        except tk.TclError:
+            pass
         self._refresh_ui()
 
     def _assign_player_from_name(
@@ -1386,6 +2472,103 @@ class ScoutIQ(ctk.CTk):
                 status_label.configure(text=str(exc))
             else:
                 show_status(self.status_label, self.after, f"Assignment failed: {exc}", is_error=True)
+
+    def _open_slot_picker(self, player_data: dict, position: str) -> None:
+        """Show available formation slots for the player's position and assign on click."""
+        full_name = f"{player_data.get('NAME', '')} {player_data.get('SURNAME', '')}".strip()
+        pos_color = get_color_for_position(position)
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Assign to Squad")
+        dialog.geometry("320x340")
+        prepare_dialog(dialog, self)
+
+        hdr = ctk.CTkFrame(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        hdr.pack(fill="x", padx=12, pady=(12, 8))
+
+        ctk.CTkLabel(
+            hdr,
+            text=full_name,
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+            text_color=PROFILE_ATTR_DEFAULT_COLOR,
+        ).pack(side="left", padx=(12, 8), pady=10)
+
+        ctk.CTkLabel(
+            hdr,
+            text=f"  {position}  ",
+            fg_color=pos_color,
+            text_color="#ffffff",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            corner_radius=4,
+        ).pack(side="left", pady=10)
+
+        if not self.squad_selector.selected_tactic:
+            ctk.CTkLabel(
+                dialog,
+                text="No formation loaded.\nLoad or select a tactic first.",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
+                text_color=MARKET_VALUE_COLOR,
+                justify="center",
+            ).pack(expand=True, pady=20)
+            ctk.CTkButton(dialog, text="Close", command=dialog.destroy).pack(pady=(0, 12))
+            return
+
+        available = self.squad_selector.get_available_slots_for_position(position)
+
+        if not available:
+            ctk.CTkLabel(
+                dialog,
+                text=f"No empty {position} slots available.\nAll matching slots are filled.",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
+                text_color=MARKET_VALUE_COLOR,
+                justify="center",
+            ).pack(expand=True, pady=20)
+            ctk.CTkButton(dialog, text="Close", command=dialog.destroy).pack(pady=(0, 12))
+            return
+
+        ctk.CTkLabel(
+            dialog,
+            text="Select a slot:",
+            font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+            text_color=MARKET_VALUE_COLOR,
+        ).pack(anchor="w", padx=16, pady=(4, 4))
+
+        scroll = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
+        scroll.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+
+        status_lbl = ctk.CTkLabel(dialog, text="", font=(FONT_FAMILY, FONT_SIZE_SMALL), text_color=STATUS_ERROR_COLOR)
+        status_lbl.pack(fill="x", padx=12)
+
+        def assign(slot_idx: int) -> None:
+            parts = full_name.split(" ", 1)
+            first = parts[0]
+            last = parts[1] if len(parts) > 1 else ""
+            try:
+                self.squad_selector.assign_player_to_slot(slot_idx, first, last)
+                self._refresh_ui()
+                show_status(self.status_label, self.after, f"Assigned {full_name} to slot {slot_idx + 1} ({position})")
+                dialog.destroy()
+            except (PlayerNotFoundError, SquadAssignmentError) as exc:
+                status_lbl.configure(text=str(exc))
+
+        for slot_idx in available:
+            ctk.CTkButton(
+                scroll,
+                text=f"Slot {slot_idx + 1}  \u2014  {position}",
+                fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+                hover_color=OPERATION_BUTTON_COLOR,
+                anchor="w",
+                font=(FONT_FAMILY, FONT_SIZE_BODY),
+                command=lambda si=slot_idx: assign(si),
+            ).pack(fill="x", pady=3)
+
+        ctk.CTkButton(
+            dialog,
+            text="Cancel",
+            fg_color=FILE_GROUP_BG_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_COLOR,
+            command=dialog.destroy,
+        ).pack(fill="x", padx=12, pady=(0, 12))
 
 
 if __name__ == "__main__":

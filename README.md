@@ -1,0 +1,163 @@
+# ScoutIQ
+
+A desktop football scouting application built with Python and CustomTkinter. ScoutIQ allows analysts and coaches to manage tactical formations, evaluate players against positional requirements, and maintain a searchable player database.
+
+---
+
+## Overview
+
+ScoutIQ loads a player dataset from CSV, maps players onto an interactive tactical pitch, and computes position-weighted star ratings for each slot. The interface is structured around three primary views: the tactical pitch, the player search panel, and the player profile.
+
+---
+
+## Features
+
+**Tactical View**
+
+- Interactive pitch canvas with 11 formation nodes, color-coded by positional line
+- 13 built-in formation templates (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, and more)
+- Per-slot position reassignment with tactic constraint validation
+- Drag-and-assign via node context menu or squad list
+
+**Player Search**
+
+- Name query combined with attribute-minimum criteria (FM-style criteria dialog)
+- Per-attribute sliders (1–20) grouped by Technical, Mental, Physical, and Goalkeeping
+- Position filter dropdown
+- Paginated results (20 per page) with a bounded LRU results cache
+- Active criteria displayed as removable chips below the search bar
+
+**Player Profile**
+
+- Full attribute grid with color-coded values (green / amber / red thresholds)
+- Inline attribute editing with per-field validation and CSV persistence
+- Market value and age displayed prominently
+
+**Watchlist**
+
+- Star toggle on every search result row and profile header
+- Dedicated Watchlist view with the same paginated row layout as search
+- Persisted to `dataset/watchlist.json` on every change
+
+**Assign from Search**
+
+- Direct slot assignment from any search or watchlist row
+- Slot picker lists only empty slots that match the player's position
+
+**Squad Management**
+
+- Save and load squads as JSON (tactic layout + player names)
+- Smart randomization fills empty slots with eligible players from the dataset
+- Squad summary bar showing total market value and average star rating
+- Team statistics dialog with per-attribute average ratings
+
+---
+
+## Project Structure
+
+```
+scoutIQ/
+├── main.py                      Entry point
+├── app/
+│   ├── ui.py                    Main application window
+│   ├── ui_helper.py             Reusable UI components (profile builder, tooltips)
+│   ├── ui_constants.py          All UI constants and theme values
+│   ├── data_handler.py          Dataset loading, search, filter, pagination, update
+│   ├── squad_selecting.py       Formation templates, slot assignment, randomization
+│   ├── squad_loader.py          JSON squad file parsing and validation
+│   ├── squad_rating.py          Position-weighted scoring and star rating engine
+│   ├── tactic_validation.py     Positional constraint enforcement
+│   ├── node.py                  Pitch node layout and position color map
+│   └── exceptions.py            Custom exception hierarchy
+├── dataset/
+│   ├── example_dataset.csv      Player dataset
+│   ├── position_weights.json    Per-position attribute weight configuration
+│   ├── example_squad_input.json Example saved squad file
+│   └── watchlist.json           Persisted watchlist (auto-generated)
+└── icons/                       UI icon assets (PNG/ICO)
+```
+
+---
+
+## Dataset Format
+
+The player CSV contains the following columns:
+
+| Column           | Type         | Notes                                        |
+| ---------------- | ------------ | -------------------------------------------- |
+| ID               | integer      | Unique player identifier                     |
+| NAME, SURNAME    | string       | Used for name search and assignment          |
+| AGE              | integer      | Displayed in search rows and profile         |
+| POSITION         | string       | One of 15 valid positions (GK, CB, ST, etc.) |
+| MARKET VALUE     | integer      | Raw value in currency units                  |
+| Attributes (×36) | integer 1–20 | FINISHING, PASSING, PACE, etc.               |
+| PLAYER IMAGE     | string       | Remote image URL (loaded asynchronously)     |
+
+Player ratings are computed by multiplying each attribute value by its positional weight from `position_weights.json`, then normalizing to a 1–5 star scale.
+
+---
+
+## Requirements
+
+- Python 3.14 or later
+- Dependencies are declared in `pyproject.toml`
+
+Install dependencies using [uv](https://github.com/astral-sh/uv) or pip:
+
+```bash
+uv sync
+# or
+pip install customtkinter pillow rich
+```
+
+---
+
+## Usage
+
+```bash
+python main.py
+```
+
+The application expects the dataset at `dataset/example_dataset.csv` and position weights at `dataset/position_weights.json`. Both paths are configurable in `app/ui_constants.py`.
+
+### Squad file format
+
+Squads are saved and loaded as JSON with the following structure:
+
+```json
+{
+    "tactic": ["GK", "CB", "CB", "LB", "RB", "CM", "CDM", "CM", "RW", "ST", "LW"],
+    "players": ["Player Name", ...]
+}
+```
+
+The `tactic` field also accepts a formation preset string such as `"4-3-3"`.
+
+---
+
+## Development
+
+Run the test suite:
+
+```bash
+pytest
+```
+
+Lint and type-check:
+
+```bash
+ruff check .
+ty check
+```
+
+Security scan:
+
+```bash
+bandit -r app/
+```
+
+---
+
+## Authors
+
+Yiğit Ali Ergül, Ertan Tunç Türk

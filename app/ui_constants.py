@@ -21,8 +21,15 @@ PITCH_IMAGE_SIZE: tuple[int, int] = (600, 800)
 STAR_IMAGE_SIZE: tuple[int, int] = (18, 18)
 CONTROL_ICON_SIZE: tuple[int, int] = (18, 18)
 AVATAR_SIZE: tuple[int, int] = (36, 36)
+PROFILE_AVATAR_SIZE: tuple[int, int] = (100, 100)
+AVATAR_FALLBACK_BG_COLOR: str = "#1a2840"
 ROW_PAD_X: int = 14
 ROW_PAD_Y: int = 10
+ROW_CORNER_RADIUS: int = 8
+ROW_POSITION_BADGE_WIDTH: int = 44
+ROW_POSITION_BADGE_HEIGHT: int = 24
+ROW_POSITION_BADGE_RADIUS: int = 6
+ROW_AVATAR_RING_RADIUS: int = 20
 
 WINDOW_CHANGE_BUTTON_COLOR: str = "#2d3d52"
 WINDOW_CHANGE_BUTTON_HOVER_COLOR: str = "#3b4f6a"
@@ -49,6 +56,16 @@ STATUS_SUCCESS_COLOR: str = "#10b981"
 STATUS_ERROR_COLOR: str = "#ef4444"
 
 PROFILE_ATTR_DEFAULT_COLOR: str = "#e8edf3"
+PROFILE_HEADER_BORDER_COLOR: str = "#2d4a8a"
+PROFILE_CARD_BG_COLOR: str = "#162032"
+PROFILE_CARD_BORDER_COLOR: str = "#1e3350"
+PROFILE_SECTION_TITLE_COLOR: str = "#60a5fa"
+PROFILE_KEY_LABEL_COLOR: str = "#7c9bb5"
+PROFILE_MV_LABEL_COLOR: str = "#a78bfa"
+PROFILE_MV_VALUE_COLOR: str = "#fbbf24"
+PROFILE_AGE_VALUE_COLOR: str = "#34d399"
+PROFILE_BACK_BUTTON_COLOR: str = "#1d4ed8"
+PROFILE_BACK_BUTTON_HOVER_COLOR: str = "#2563eb"
 PROFILE_ATTR_LOW_MAX: int = 20
 PROFILE_ATTR_LOW_ERROR_THRESHOLD: int = 10
 PROFILE_ATTR_LOW_WARNING_THRESHOLD: int = 15
@@ -95,6 +112,66 @@ ALLOWED_IMAGE_SCHEMES: set[str] = {"http", "https"}
 IMAGE_FETCH_TIMEOUT_SECONDS: int = 6
 BAD_STAR_COLOUR_TRESHOLD: float = 3.0
 MED_STAR_COLOUR_TRESHOLD: float = 4.0
+
+SEARCH_PAGE_SIZE: int = 20
+SEARCH_RESULTS_CACHE_SIZE: int = 20
+SEARCH_MAX_INITIAL_RESULTS: int = 200
+SEARCH_CHIP_BG_COLOR: str = "#1d3a6e"
+SEARCH_CHIP_TEXT_COLOR: str = "#93c5fd"
+SEARCH_CRITERIA_GROUPS: dict[str, list[str]] = {
+    "Technical": [
+        "FINISHING",
+        "DRIBBLING",
+        "FIRST TOUCH",
+        "HEADING",
+        "MARKING",
+        "CORNERS",
+        "CROSSING",
+        "PASSING",
+        "PENALTY TAKING",
+        "FREE KICK TAKING",
+        "TECHNIQUE",
+        "TACKLING",
+        "LONG SHOTS",
+        "LONG THROWS",
+    ],
+    "Mental": [
+        "AGGRESSION",
+        "BRAVERY",
+        "WORK RATE",
+        "DECISIONS",
+        "DETERMINATION",
+        "CONCENTRATION",
+        "LEADERSHIP",
+        "ANTICIPATION",
+        "FLAIR",
+        "POSITIONING",
+        "COMPOSURE",
+        "TEAMWORK",
+        "OFF THE BALL",
+        "VISION",
+    ],
+    "Physical": [
+        "AGILITY",
+        "STAMINA",
+        "BALANCE",
+        "STRENGTH",
+        "PACE",
+        "ACCELERATION",
+        "NATURAL FITNESS",
+        "JUMPING REACH",
+    ],
+    "Goalkeeping": ["GOALKEEPING ABILITY"],
+}
+CRITERIA_DEFAULT_MIN_VALUE: int = 10
+CRITERIA_SLIDER_MIN: int = 1
+CRITERIA_SLIDER_MAX: int = 20
+
+WATCHLIST_PATH: str = "dataset/watchlist.json"
+WATCHLIST_STAR_ACTIVE_COLOR: str = "#fbbf24"
+WATCHLIST_STAR_INACTIVE_COLOR: str = "#4b5563"
+PROFILE_EDIT_BTN_COLOR: str = "#1e3a5f"
+PROFILE_EDIT_BTN_HOVER: str = "#1d4ed8"
 
 SORT_ICON_PATH: str = "icons/sort.png"
 SWAP_ICON_PATH: str = "icons/swap.png"

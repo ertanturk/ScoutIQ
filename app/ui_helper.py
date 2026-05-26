@@ -18,8 +18,8 @@ from app.ui_constants import (
     FONT_SIZE_H1,
     FONT_SIZE_SMALL,
     LOW_RATING_BORDER_COLOR,
-    MARKET_VALUE_COLOR,
     OPERATION_BUTTON_COLOR,
+    PROFILE_AGE_VALUE_COLOR,
     PROFILE_ATTR_DEFAULT_COLOR,
     PROFILE_ATTR_GRID_COLS,
     PROFILE_ATTR_HIGH_ERROR_THRESHOLD,
@@ -27,9 +27,17 @@ from app.ui_constants import (
     PROFILE_ATTR_LOW_ERROR_THRESHOLD,
     PROFILE_ATTR_LOW_MAX,
     PROFILE_ATTR_LOW_WARNING_THRESHOLD,
+    PROFILE_BACK_BUTTON_COLOR,
+    PROFILE_BACK_BUTTON_HOVER_COLOR,
+    PROFILE_CARD_BG_COLOR,
+    PROFILE_CARD_BORDER_COLOR,
+    PROFILE_HEADER_BORDER_COLOR,
+    PROFILE_KEY_LABEL_COLOR,
+    PROFILE_MV_LABEL_COLOR,
+    PROFILE_MV_VALUE_COLOR,
+    PROFILE_SECTION_TITLE_COLOR,
     PROFILE_STRUCTURAL_KEYS,
     RIGHT_PANEL_BG_COLOR,
-    ROW_BG_EVEN,
     ROW_BORDER_COLOR,
     STATUS_CLEAR_DELAY_MS,
     STATUS_ERROR_COLOR,
@@ -41,8 +49,6 @@ from app.ui_constants import (
     TOOLTIP_PAD_X,
     TOOLTIP_PAD_Y,
     TOOLTIP_TEXT_COLOR,
-    WINDOW_CHANGE_BUTTON_COLOR,
-    WINDOW_CHANGE_BUTTON_HOVER_COLOR,
 )
 
 
@@ -99,6 +105,23 @@ def prepare_dialog(dialog: ctk.CTkToplevel, parent: tk.Wm) -> None:
             dialog.focus_force()
 
     dialog.after(10, finalize_dialog)
+
+
+def make_avatar_placeholder(
+    size: tuple[int, int],
+    bg_color: str,
+    icon_pil: Image.Image,
+) -> ctk.CTkImage:
+    """Composite the icon onto a solid UI-coloured background to create a styled fallback avatar."""
+    w, h = size
+    r, g, b = int(bg_color[1:3], 16), int(bg_color[3:5], 16), int(bg_color[5:7], 16)
+    base = Image.new("RGBA", (w, h), (r, g, b, 255))
+    icon_side = int(min(w, h) * 0.62)
+    icon_scaled = icon_pil.resize((icon_side, icon_side), Image.Resampling.LANCZOS).convert("RGBA")
+    x_off = (w - icon_side) // 2
+    y_off = (h - icon_side) // 2
+    base.paste(icon_scaled, (x_off, y_off), icon_scaled)
+    return ctk.CTkImage(light_image=base, dark_image=base, size=size)
 
 
 def resize_pitch_image(
@@ -203,22 +226,28 @@ def build_profile_container(main_container: ctk.CTkFrame) -> ctk.CTkFrame:
     return frame
 
 
-def build_profile_top_bar(parent: ctk.CTkFrame, on_close: Callable[[], None]) -> None:
-    """Render the profile top navigation bar."""
+def build_profile_top_bar(
+    parent: ctk.CTkFrame,
+    on_close: Callable[[], None],
+    *,
+    button_text: str = "← Back to Tactical Pitch",
+) -> ctk.CTkFrame:
+    """Render the profile top navigation bar and return the top_bar frame."""
     top_bar = ctk.CTkFrame(parent, fg_color="transparent", height=40)
     top_bar.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 0))
 
     ctk.CTkButton(
         top_bar,
-        text="← Back to Tactical Pitch",
+        text=button_text,
         width=160,
         height=30,
         corner_radius=6,
-        fg_color=WINDOW_CHANGE_BUTTON_COLOR,
-        hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+        fg_color=PROFILE_BACK_BUTTON_COLOR,
+        hover_color=PROFILE_BACK_BUTTON_HOVER_COLOR,
         font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
         command=on_close,
     ).pack(side="left")
+    return top_bar
 
 
 def build_profile_header(  # noqa: PLR0913
@@ -236,7 +265,7 @@ def build_profile_header(  # noqa: PLR0913
         parent,
         fg_color=FILE_GROUP_BG_COLOR,
         border_width=1,
-        border_color=ROW_BORDER_COLOR,
+        border_color=PROFILE_HEADER_BORDER_COLOR,
         corner_radius=8,
     )
     header_banner.grid(row=1, column=0, sticky="ew", padx=16, pady=10)
@@ -292,7 +321,7 @@ def build_profile_header(  # noqa: PLR0913
         mv_right_frame,
         text="ESTIMATED MARKET VALUE",
         font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-        text_color=MARKET_VALUE_COLOR,
+        text_color=PROFILE_MV_LABEL_COLOR,
         anchor="center",
     ).pack(anchor="center")
 
@@ -300,7 +329,7 @@ def build_profile_header(  # noqa: PLR0913
         mv_right_frame,
         text=market_val,
         font=(FONT_FAMILY, 32, "bold"),
-        text_color="#fbbf24",
+        text_color=PROFILE_MV_VALUE_COLOR,
         anchor="center",
     ).pack(anchor="center", pady=(2, 0))
 
@@ -311,7 +340,7 @@ def build_profile_header(  # noqa: PLR0913
         age_right_frame,
         text="AGE",
         font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-        text_color=MARKET_VALUE_COLOR,
+        text_color=PROFILE_MV_LABEL_COLOR,
         anchor="center",
     ).pack(anchor="center")
 
@@ -320,7 +349,7 @@ def build_profile_header(  # noqa: PLR0913
         age_right_frame,
         text=age_val,
         font=(FONT_FAMILY, 32, "bold"),
-        text_color=PROFILE_ATTR_DEFAULT_COLOR,
+        text_color=PROFILE_AGE_VALUE_COLOR,
         anchor="center",
     ).pack(anchor="center", pady=(2, 0))
 
@@ -347,7 +376,7 @@ def build_profile_attributes(
         attr_outer,
         text="PLAYER ATTRIBUTES",
         font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-        text_color=MARKET_VALUE_COLOR,
+        text_color=PROFILE_SECTION_TITLE_COLOR,
         anchor="w",
     ).grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
 
@@ -374,9 +403,9 @@ def build_profile_attributes(
 
         item_card = ctk.CTkFrame(
             attr_grid,
-            fg_color=ROW_BG_EVEN,
+            fg_color=PROFILE_CARD_BG_COLOR,
             border_width=1,
-            border_color=ROW_BORDER_COLOR,
+            border_color=PROFILE_CARD_BORDER_COLOR,
             corner_radius=4,
         )
         item_card.grid(row=r_target, column=c_target, sticky="nsew", padx=4, pady=3)
@@ -385,7 +414,7 @@ def build_profile_attributes(
             item_card,
             text=str(key),
             font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
-            text_color=MARKET_VALUE_COLOR,
+            text_color=PROFILE_KEY_LABEL_COLOR,
             anchor="w",
         ).pack(side="left", padx=10, pady=4, fill="x", expand=True)
 
