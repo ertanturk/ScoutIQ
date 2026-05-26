@@ -99,3 +99,23 @@ class SquadAssignmentError(SquadSelectionError):
 
 class SquadSaveError(SquadSelectionError):
     """Raised when saving a squad configuration fails."""
+
+
+class UIError(ScoutIQError):
+    """Base exception for UI-related errors."""
+
+
+class UIDialogError(UIError):
+    """Raised when a UI dialog cannot be prepared or configured."""
+
+
+class UIImageError(UIError):
+    """Raised when a UI image cannot be loaded or processed."""
+
+
+class UIHelperError(UIError):
+    """Base exception for UI helper utility errors."""
+
+
+class UIHelperValueError(UIHelperError):
+    """Raised when UI helper utilities receive invalid input."""

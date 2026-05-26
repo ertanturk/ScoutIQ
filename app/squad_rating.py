@@ -7,6 +7,8 @@ from typing import Any, Final
 
 from rich.logging import RichHandler
 
+from .data_handler import AVAILABLE_FIELDS
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,6 +88,44 @@ class SquadRating:
     def sort_players_by_stars(self, evaluated_players: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Sort a list of evaluated players by their star rating in descending order."""
         return sorted(evaluated_players, key=lambda x: x["stars"], reverse=True)
+
+    def average_squad_rating(self, evaluated_players: list[dict[str, Any]]) -> float:
+        """Calculate the average star rating for a squad."""
+        if not evaluated_players:
+            return 0.0
+        total_stars = sum(player["stars"] for player in evaluated_players)
+        average = total_stars / len(evaluated_players)
+        return round(average, 2)
+
+    def total_squad_market_value(self, evaluated_players: list[dict[str, Any]]) -> str:
+        """Calculate the total market value of the squad and format it."""
+        total_value = 0.0
+        for player in evaluated_players:
+            market_value_str = player.get("market_value", "0.00m")
+            try:
+                market_value = float(market_value_str.replace("m", "")) * 1_000_000
+                total_value += market_value
+            except ValueError:
+                continue
+        return self.format_market_value(total_value)
+
+    def calculate_squad_attribute_star_ratings(self, squad_players: list[dict[str, Any]]) -> dict[str, float]:
+        """Calculate the average star rating for every performance attribute in the squad."""
+        if not squad_players:
+            return {}
+        excluded_fields = {"NAME", "SURNAME", "POSITION", "MARKET VALUE", "ID", "PLAYER IMAGE", "AGE"}
+        relevant_attributes = [attr for attr in AVAILABLE_FIELDS if attr not in excluded_fields]
+        attribute_averages = {}
+        player_count = len(squad_players)
+        for attribute in relevant_attributes:
+            total_value = 0.0
+            for player in squad_players:
+                val = float(player.get(attribute, 1))
+                total_value += val
+            mean_value = total_value / player_count
+            star_rating = self.convert_score_to_stars(mean_value)
+            attribute_averages[attribute] = star_rating
+        return attribute_averages
 
 
 if __name__ == "__main__":

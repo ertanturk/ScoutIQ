@@ -1,0 +1,103 @@
+"""UI constants for the ScoutIQ application."""
+
+APP_TITLE: str = "ScoutIQ"
+WINDOW_GEOMETRY: str = "1200x1000"
+DEFAULT_FORMATION: str = "4-3-3"
+
+DATASET_PATH: str = "dataset/example_dataset.csv"
+PITCH_IMAGE_PATH: str = "icons/pitch.png"
+EMPTY_STAR_ICON_PATH: str = "icons/empty_star.png"
+FULL_STAR_ICON_PATH: str = "icons/full_star.png"
+HALF_STAR_ICON_PATH: str = "icons/half_star.png"
+APP_ICON_PATH: str = "icons/icon.png"
+
+FONT_FAMILY: str = "Segoe UI"
+FONT_SIZE_H1: int = 24
+FONT_SIZE_H2: int = 18
+FONT_SIZE_BODY: int = 14
+FONT_SIZE_SMALL: int = 12
+
+PITCH_IMAGE_SIZE: tuple[int, int] = (600, 800)
+STAR_IMAGE_SIZE: tuple[int, int] = (18, 18)
+CONTROL_ICON_SIZE: tuple[int, int] = (18, 18)
+AVATAR_SIZE: tuple[int, int] = (36, 36)
+ROW_PAD_X: int = 14
+ROW_PAD_Y: int = 10
+
+WINDOW_CHANGE_BUTTON_COLOR: str = "#2d3d52"
+WINDOW_CHANGE_BUTTON_HOVER_COLOR: str = "#3b4f6a"
+OPERATION_BUTTON_COLOR: str = "#10b981"
+OPERATION_BUTTON_HOVER_COLOR: str = "#059669"
+RIGHT_PANEL_BG_COLOR: str = "#1e293b"
+LEFT_PANEL_BG_COLOR: str = "#0f172a"
+FORMATION_LABEL_BG_COLOR: str = "#020617"
+SUMMARY_BAR_BG_COLOR: str = "#0f172a"
+SUMMARY_LABEL_BG_COLOR: str = "#334155"
+PITCH_FALLBACK_COLOR: str = "#14532d"
+LOW_RATING_BG_COLOR: str = "#451a03"
+LOW_RATING_BORDER_COLOR: str = "#f97316"
+ROW_BG_EVEN: str = "#1e293b"
+ROW_BG_ODD: str = "#334155"
+ROW_HOVER_EVEN: str = "#334155"
+ROW_HOVER_ODD: str = "#475569"
+ROW_HOVER_LOW: str = "#7c2d12"
+ROW_BORDER_COLOR: str = "#334155"
+FILE_GROUP_BG_COLOR: str = "#0f172a"
+FILE_GROUP_BORDER_COLOR: str = "#334155"
+MARKET_VALUE_COLOR: str = "#94a3b8"
+STATUS_SUCCESS_COLOR: str = "#10b981"
+STATUS_ERROR_COLOR: str = "#ef4444"
+
+PROFILE_ATTR_DEFAULT_COLOR: str = "#e8edf3"
+PROFILE_ATTR_LOW_MAX: int = 20
+PROFILE_ATTR_LOW_ERROR_THRESHOLD: int = 10
+PROFILE_ATTR_LOW_WARNING_THRESHOLD: int = 15
+PROFILE_ATTR_HIGH_ERROR_THRESHOLD: int = 60
+PROFILE_ATTR_HIGH_WARNING_THRESHOLD: int = 76
+PROFILE_ATTR_GRID_COLS: int = 4
+PROFILE_STRUCTURAL_KEYS: set[str] = {
+    "ID",
+    "NAME",
+    "SURNAME",
+    "POSITION",
+    "PLAYER IMAGE",
+    "MARKET VALUE",
+    "URL",
+    "INDEX",
+    "AGE",
+}
+
+ICONPHOTO_DEFAULT: bool = False
+DIALOG_TOPMOST: bool = True
+TOOLTIP_OFFSET_X: int = 4
+TOOLTIP_OFFSET_Y: int = 6
+TOOLTIP_BG_COLOR: str = "#2c3643"
+TOOLTIP_TEXT_COLOR: str = "#d8e0ea"
+TOOLTIP_PAD_X: int = 8
+TOOLTIP_PAD_Y: int = 4
+TOOLTIP_OVERRIDE_REDIRECT: bool = True
+STATUS_CLEAR_DELAY_MS: int = 3500
+MIN_PITCH_RENDER_SIZE: int = 50
+HALF_STAR_THRESHOLD: float = 0.5
+NODE_RADIUS_BASE: int = 18
+NODE_RADIUS_MIN: int = 14
+NODE_RADIUS_MAX: int = 28
+NODE_FONT_BASE: int = 10
+NODE_FONT_MIN: int = 9
+NODE_FONT_MAX: int = 16
+NODE_BORDER_WIDTH: float = 2.0
+NODE_NAME_OFFSET: int = 28
+NODE_NAME_PAD_X: int = 4
+NODE_NAME_PAD_Y: int = 2
+CURSOR_HAND: str = "hand2"
+CURSOR_DEFAULT: str = ""
+ALLOWED_IMAGE_SCHEMES: set[str] = {"http", "https"}
+IMAGE_FETCH_TIMEOUT_SECONDS: int = 6
+BAD_STAR_COLOUR_TRESHOLD: float = 3.0
+MED_STAR_COLOUR_TRESHOLD: float = 4.0
+
+SORT_ICON_PATH: str = "icons/sort.png"
+SWAP_ICON_PATH: str = "icons/swap.png"
+USER_ICON_PATH: str = "icons/man.png"
+LOADING_ICON_PATH: str = "icons/loading.png"
+DICE_ICON_PATH: str = "icons/dice.png"

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import secrets
 from pathlib import Path
 from typing import Any, Final
 
@@ -32,6 +33,9 @@ TACTIC_TEMPLATES: Final[dict[str, list[str]]] = {
     "4-1-4-1": ["GK", "RB", "CB", "CB", "LB", "CDM", "RM", "CM", "CM", "LM", "ST"],
     "5-4-1": ["GK", "RWB", "CB", "CB", "CB", "LWB", "RM", "CM", "CM", "LM", "ST"],
     "3-6-1": ["GK", "CB", "CB", "CB", "RM", "CM", "CDM", "CM", "LM", "CAM", "ST"],
+    "4-2-2-2": ["GK", "RB", "CB", "CB", "LB", "CDM", "CDM", "RM", "LM", "ST", "ST"],
+    "4-1-2-1-2": ["GK", "RB", "CB", "CB", "LB", "CDM", "RM", "LM", "CAM", "ST", "ST"],
+    "3-4-1-2": ["GK", "CB", "CB", "CB", "RM", "CDM", "CDM", "LM", "CAM", "ST", "ST"],
 }
 
 DEPTH_BANDS: Final[list[set[str]]] = [
@@ -141,7 +145,16 @@ class SquadSelector:
             return False
 
         old_position = self.selected_tactic[slot_index]
-        self.selected_tactic[slot_index] = cleaned_position
+        new_tactic = list(self.selected_tactic)
+        new_tactic[slot_index] = cleaned_position
+
+        try:
+            validate_tactic_limits(new_tactic)
+        except TacticLimitError as exc:
+            logger.exception("Tactic validation failed after position change attempt.")
+            raise SquadAssignmentError(f"Position change blocked: {exc}") from exc
+
+        self.selected_tactic = new_tactic
 
         assigned_player = self.assigned_players[slot_index]
         if assigned_player:
@@ -232,6 +245,31 @@ class SquadSelector:
     def get_available_templates(self) -> list[str]:
         """Return a list of available tactic template names for the UI."""
         return list(TACTIC_TEMPLATES.keys())
+
+    def randomize_squad(self) -> None:
+        """Randomly assign players to the current tactic slots while respecting position requirements."""
+        if not self.selected_tactic:
+            logger.error("Cannot randomize squad. Select a valid tactic layout first.")
+            raise SquadAssignmentError("Cannot randomize squad. Select a valid tactic layout first.")
+        for index, required_position in enumerate(self.selected_tactic):
+            candidates = [
+                player
+                for player in self.data_handler.players
+                if player.get("POSITION") == required_position
+                and f"{player.get('NAME', '').strip()} {player.get('SURNAME', '').strip()}" not in self.assigned_players
+            ]
+            if candidates:
+                selected_player = secrets.choice(candidates)
+
+                clean_name = f"{selected_player.get('NAME', '').strip()} {selected_player.get('SURNAME', '').strip()}"
+                self.assigned_players[index] = clean_name
+                logger.info("Randomly assigned '%s' to slot %d (%s).", clean_name, index, required_position)
+            else:
+                logger.warning(
+                    "No available players found for position %s to fill slot %d during randomization.",
+                    required_position,
+                    index,
+                )
 
     def save_squad_to_json(self, output_path: str) -> bool:
         """Export the completed squad to a JSON file if all tracked slots are filled."""
