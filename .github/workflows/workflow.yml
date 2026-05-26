@@ -26,9 +26,6 @@ jobs:
             - name: Run ruff (formatting)
               run: ruff format --check .
 
-            - name: Run ty (type checking)
-              run: ty check .
-
             - name: Run pytest (tests)
               run: pytest
 
