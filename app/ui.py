@@ -371,7 +371,7 @@ class ScoutIQ(ctk.CTk):
 
         self.btn_load: ctk.CTkButton = ctk.CTkButton(
             file_group,
-            text="Load Tactic",
+            text="Load Squad with Tactic",
             fg_color=OPERATION_BUTTON_COLOR,
             text_color="white",
             hover_color=OPERATION_BUTTON_HOVER_COLOR,
