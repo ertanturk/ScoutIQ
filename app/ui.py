@@ -577,7 +577,7 @@ class ScoutIQ(ctk.CTk):
             command=self._handle_randomize,
         )
         self.btn_random.pack(side="right", padx=(4, 0))
-        _Tooltip(self.btn_random, "Randomly fill empty slots")
+        _Tooltip(self.btn_random, "Randomly fill slots")
 
         self.btn_best_xi: ctk.CTkButton = ctk.CTkButton(
             self.right_header,
