@@ -2,7 +2,7 @@
 
 import json
 import logging
-from pathlib import Path  # noqa: TC003
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 

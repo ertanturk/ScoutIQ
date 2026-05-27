@@ -101,6 +101,14 @@ class SquadSaveError(SquadSelectionError):
     """Raised when saving a squad configuration fails."""
 
 
+class CompareError(ScoutIQError):
+    """Base exception for player and team comparison errors."""
+
+
+class IncompleteSquadError(CompareError):
+    """Raised when a squad has unfilled slots at the time of comparison."""
+
+
 class UIError(ScoutIQError):
     """Base exception for UI-related errors."""
 

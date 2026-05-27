@@ -15,11 +15,13 @@ import customtkinter as ctk
 from customtkinter import filedialog
 from PIL import Image, ImageTk
 
+from app.compare import Compare
 from app.data_handler import VALID_POSITIONS, DataHandler
 from app.exceptions import (
     DatasetFormatError,
     DatasetNotFoundError,
     DatasetReadError,
+    IncompleteSquadError,
     PlayerNotFoundError,
     ScoutIQError,
     SquadAssignmentError,
@@ -37,6 +39,9 @@ from app.ui_constants import (
     AVATAR_FALLBACK_BG_COLOR,
     AVATAR_SIZE,
     BAD_STAR_COLOUR_TRESHOLD,
+    COMPARE_DRAW_COLOR,
+    COMPARE_P1_COLOR,
+    COMPARE_P2_COLOR,
     CONTROL_ICON_SIZE,
     CRITERIA_DEFAULT_MIN_VALUE,
     CRITERIA_SLIDER_MAX,
@@ -86,6 +91,8 @@ from app.ui_constants import (
     PROFILE_AVATAR_SIZE,
     PROFILE_EDIT_BTN_COLOR,
     PROFILE_EDIT_BTN_HOVER,
+    PROFILE_KEY_LABEL_COLOR,
+    PROFILE_MV_LABEL_COLOR,
     PROFILE_MV_VALUE_COLOR,
     RIGHT_PANEL_BG_COLOR,
     ROW_AVATAR_RING_RADIUS,
@@ -392,6 +399,15 @@ class ScoutIQ(ctk.CTk):
         )
         self.btn_stats.pack(side="right", padx=4)
         _Tooltip(self.btn_stats, "View average squad attribute ratings")
+        self.btn_compare_team = ctk.CTkButton(
+            tactic_group,
+            text="Compare Team",
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            command=self._open_team_compare_dialog,
+        )
+        self.btn_compare_team.pack(side="right", padx=4)
+        _Tooltip(self.btn_compare_team, "Compare your squad against an opponent team")
         self.btn_change: ctk.CTkButton = ctk.CTkButton(
             tactic_group,
             text="Change Tactic",
@@ -545,6 +561,145 @@ class ScoutIQ(ctk.CTk):
                 self.pitch_image_tk = pitch_image
         if self.squad_selector.selected_tactic:
             self._draw_pitch_nodes()
+
+    def _open_team_compare_dialog(self) -> None:  # noqa: PLR0915
+        """Open dialog to compare the current user squad against a JSON opponent team."""
+        squad_state = self.squad_selector.get_squad_state()
+        if not squad_state or any(slot["assigned_player"] is None for slot in squad_state):
+            show_status(self.status_label, self.after, "Squad must be complete to compare.", is_error=True)
+            return
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Compare Squads")
+        dialog.geometry("500x700")
+        prepare_dialog(dialog, self)
+
+        temp_compare = Compare(None, None, squad_state, None)
+        available_teams = list(temp_compare._load_teams().keys())  # noqa: SLF001
+
+        if not available_teams:
+            ctk.CTkLabel(dialog, text="No opponent teams available.", text_color=STATUS_ERROR_COLOR).pack(pady=20)
+            return
+
+        top_frame = ctk.CTkFrame(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        top_frame.pack(fill="x", padx=16, pady=16)
+
+        header_inner = ctk.CTkFrame(top_frame, fg_color="transparent")
+        header_inner.pack(pady=12)
+
+        ctk.CTkLabel(
+            header_inner, text="Your Squad", font=(FONT_FAMILY, FONT_SIZE_H2, "bold"), text_color=OPERATION_BUTTON_COLOR
+        ).pack(side="left", padx=10)
+
+        ctk.CTkLabel(
+            header_inner, text="VS", font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"), text_color=MARKET_VALUE_COLOR
+        ).pack(side="left", padx=10)
+
+        selected_team = ctk.StringVar(value=available_teams[0])
+        team_dropdown = ctk.CTkOptionMenu(
+            header_inner,
+            values=available_teams,
+            variable=selected_team,
+            fg_color=WINDOW_CHANGE_BUTTON_COLOR,
+            button_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+        )
+        team_dropdown.pack(side="left", padx=10)
+
+        summary_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        summary_frame.pack(fill="x", padx=16, pady=(0, 10))
+
+        results_frame = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
+        results_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+        def run_comparison(*args: tuple) -> None:  # noqa: ARG001
+            for widget in results_frame.winfo_children():
+                widget.destroy()
+            for widget in summary_frame.winfo_children():
+                widget.destroy()
+
+            opponent = selected_team.get()
+            compare_engine = Compare(None, None, squad_state, {opponent: []}, team1_name="Your Squad")
+
+            try:
+                report = compare_engine.compare_teams()
+            except (IncompleteSquadError, PlayerNotFoundError) as exc:
+                ctk.CTkLabel(results_frame, text=str(exc), text_color=STATUS_ERROR_COLOR).pack(pady=10)
+                return
+
+            your_wins = sum(1 for w in report.values() if w == "Your Squad")
+            opp_wins = sum(1 for w in report.values() if w not in ("Your Squad", "draw"))
+            draws = sum(1 for w in report.values() if w == "draw")
+
+            score_text = f"{your_wins}  -  {draws}  -  {opp_wins}"
+            ctk.CTkLabel(
+                summary_frame,
+                text="W - D - L",
+                font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                text_color=MARKET_VALUE_COLOR,
+            ).pack(pady=2)
+            ctk.CTkLabel(summary_frame, text=score_text, font=(FONT_FAMILY, 24, "bold"), text_color="#e8edf3").pack(
+                pady=(0, 10)
+            )
+
+            col_hdr = ctk.CTkFrame(results_frame, fg_color="transparent")
+            col_hdr.pack(fill="x", padx=4, pady=(0, 4))
+            ctk.CTkLabel(
+                col_hdr,
+                text="You",
+                font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                text_color=MARKET_VALUE_COLOR,
+                width=50,
+            ).pack(side="left", padx=10)
+            ctk.CTkLabel(
+                col_hdr, text="Attribute", font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"), text_color=MARKET_VALUE_COLOR
+            ).pack(side="left", expand=True)
+            ctk.CTkLabel(
+                col_hdr,
+                text="Opp",
+                font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                text_color=MARKET_VALUE_COLOR,
+                width=50,
+            ).pack(side="right", padx=10)
+
+            for i, (attr, winner) in enumerate(report.items()):
+                row_bg = ROW_BG_EVEN if i % 2 == 0 else ROW_BG_ODD
+                row = ctk.CTkFrame(results_frame, fg_color=row_bg, corner_radius=6)
+                row.pack(fill="x", pady=2, padx=4)
+
+                you_won = winner == "Your Squad"
+                opp_won = winner not in ("Your Squad", "draw")
+                draw = winner == "draw"
+
+                left_color = OPERATION_BUTTON_COLOR if you_won else MARKET_VALUE_COLOR
+                left_indicator = "✓" if you_won else "=" if draw else ""
+                ctk.CTkLabel(
+                    row,
+                    text=left_indicator,
+                    text_color=left_color,
+                    font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+                    width=50,
+                ).pack(side="left", padx=10, pady=6)
+
+                ctk.CTkLabel(
+                    row,
+                    text=attr.title(),
+                    font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"),
+                    text_color=PROFILE_ATTR_DEFAULT_COLOR,
+                ).pack(side="left", expand=True)
+
+                right_color = STATUS_ERROR_COLOR if opp_won else MARKET_VALUE_COLOR
+                right_indicator = "✓" if opp_won else "=" if draw else ""
+                ctk.CTkLabel(
+                    row,
+                    text=right_indicator,
+                    text_color=right_color,
+                    font=(FONT_FAMILY, FONT_SIZE_BODY, "bold"),
+                    width=50,
+                ).pack(side="right", padx=10, pady=6)
+
+        selected_team.trace_add("write", run_comparison)  # type: ignore[ty:invalid-argument-type]
+        run_comparison()
 
     def build_right_div(self) -> None:
         """Construct the right panel containing the squad list and related controls."""
@@ -893,7 +1048,7 @@ class ScoutIQ(ctk.CTk):
             self._search_page += 1
             self._render_search_page()
 
-    def _create_search_player_row(self, player_data: dict, row_index: int) -> None:
+    def _create_search_player_row(self, player_data: dict, row_index: int) -> None:  # noqa: PLR0915, C901
         """Build one clickable row for the search results list."""
         position = str(player_data.get("POSITION", "?"))
         full_name = f"{player_data.get('NAME', '')} {player_data.get('SURNAME', '')}".strip()
@@ -914,6 +1069,23 @@ class ScoutIQ(ctk.CTk):
             cursor=CURSOR_HAND,
         )
         row.pack(fill="x", pady=3, padx=ROW_PAD_X)
+
+        compare_lbl = ctk.CTkLabel(
+            row,
+            text="⇋",
+            font=(FONT_FAMILY, 18, "bold"),
+            text_color=PROFILE_MV_LABEL_COLOR,
+            cursor=CURSOR_HAND,
+            width=24,
+        )
+        compare_lbl.pack(side="right", padx=(0, 10))
+        _Tooltip(compare_lbl, "Compare with another player")
+
+        def initiate_compare(_e: tk.Event) -> str:
+            self._open_player_compare_search(player_data)
+            return "break"
+
+        compare_lbl.bind("<Button-1>", initiate_compare)
 
         def _on_enter(_e: tk.Event) -> None:
             if row.winfo_exists():
@@ -1019,6 +1191,172 @@ class ScoutIQ(ctk.CTk):
             widget.bind("<Button-1>", open_profile)
             widget.bind("<Enter>", _on_enter)
             widget.bind("<Leave>", _on_leave)
+
+    def _open_player_compare_search(self, player1_data: dict) -> None:
+        """Open a search dialog to select a second player for comparison."""
+        p1_name = f"{player1_data.get('NAME', '')} {player1_data.get('SURNAME', '')}".strip()
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Compare: {p1_name} vs ...")
+        dialog.geometry("400x500")
+        prepare_dialog(dialog, self)
+
+        search_var = ctk.StringVar()
+        search_entry = ctk.CTkEntry(dialog, textvariable=search_var, placeholder_text="Search second player by name...")
+        search_entry.pack(fill="x", padx=16, pady=16)
+
+        results_frame = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
+        results_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+        def execute_search(*args: tuple) -> None:  # noqa: ARG001
+            for widget in results_frame.winfo_children():
+                widget.destroy()
+
+            query = search_var.get().strip()
+            if not query:
+                return
+
+            results = self.data_handler.search_players_by_name_to_correct_position(
+                query, player1_data.get("POSITION", "")
+            )
+
+            p1_id = player1_data.get("ID")
+            results = [p for p in results if p.get("ID") != p1_id][:20]
+
+            if not results:
+                ctk.CTkLabel(results_frame, text="No matches found.", text_color=MARKET_VALUE_COLOR).pack(pady=10)
+                return
+
+            for p2 in results:
+                name = f"{p2.get('NAME', '')} {p2.get('SURNAME', '')}".strip()
+
+                btn = ctk.CTkButton(
+                    results_frame,
+                    text=name,
+                    anchor="w",
+                    fg_color=FILE_GROUP_BG_COLOR,
+                    hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+                    command=lambda p2_data=p2: [dialog.destroy(), self._show_player_comparison(player1_data, p2_data)],
+                )
+                btn.pack(fill="x", pady=2)
+
+        search_var.trace_add("write", execute_search)  # type: ignore[ty:invalid-argument-type]
+        search_entry.focus_set()
+
+    def _show_player_comparison(self, player1: dict, player2: dict) -> None:  # noqa: PLR0915
+        """Render the side-by-side player comparison interface with structured alignment and formatting."""
+        p1_name = f"{player1.get('NAME', '')} {player1.get('SURNAME', '')}".strip()
+        p2_name = f"{player2.get('NAME', '')} {player2.get('SURNAME', '')}".strip()
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Comparison: {p1_name} vs {p2_name}")
+        dialog.geometry("650x800")
+        prepare_dialog(dialog, self)
+
+        compare_engine = Compare(player1, player2, None, None)
+        report = compare_engine.compare_players(None, None)
+
+        p1_wins = sum(1 for w in report.values() if w == p1_name)
+        p2_wins = sum(1 for w in report.values() if w == p2_name)
+        draws = sum(1 for w in report.values() if w == "draw")
+
+        header = ctk.CTkFrame(dialog, fg_color=FILE_GROUP_BG_COLOR, corner_radius=8)
+        header.pack(fill="x", padx=16, pady=16)
+
+        p1_profile = ctk.CTkFrame(header, fg_color="transparent")
+        p1_profile.pack(side="left", expand=True, fill="both", padx=10, pady=12)
+
+        p1_img_lbl = ctk.CTkLabel(p1_profile, text="", image=self.avatar_fallback_large)
+        p1_img_lbl.pack(pady=(0, 6))
+        ctk.CTkLabel(
+            p1_profile, text=p1_name, font=(FONT_FAMILY, 16, "bold"), text_color=COMPARE_P1_COLOR, wraplength=180
+        ).pack()
+
+        center_profile = ctk.CTkFrame(header, fg_color="transparent")
+        center_profile.pack(side="left", padx=10, pady=12)
+
+        ctk.CTkLabel(center_profile, text="VS", font=(FONT_FAMILY, 14, "bold"), text_color=MARKET_VALUE_COLOR).pack()
+        ctk.CTkLabel(
+            center_profile, text="W - D - W", font=(FONT_FAMILY, FONT_SIZE_SMALL, "bold"), text_color=MARKET_VALUE_COLOR
+        ).pack(pady=(4, 2))
+
+        score_text = f"{p1_wins}  -  {draws}  -  {p2_wins}"
+        ctk.CTkLabel(center_profile, text=score_text, font=(FONT_FAMILY, 24, "bold"), text_color="#e8edf3").pack()
+
+        p2_profile = ctk.CTkFrame(header, fg_color="transparent")
+        p2_profile.pack(side="right", expand=True, fill="both", padx=10, pady=12)
+
+        p2_img_lbl = ctk.CTkLabel(p2_profile, text="", image=self.avatar_fallback_large)
+        p2_img_lbl.pack(pady=(0, 6))
+        ctk.CTkLabel(
+            p2_profile, text=p2_name, font=(FONT_FAMILY, 16, "bold"), text_color=COMPARE_P2_COLOR, wraplength=180
+        ).pack()
+
+        if player1.get("PLAYER IMAGE"):
+            self._load_large_player_image_async(
+                player1["PLAYER IMAGE"], lambda img: p1_img_lbl.configure(image=img) if img else None
+            )
+        if player2.get("PLAYER IMAGE"):
+            self._load_large_player_image_async(
+                player2["PLAYER IMAGE"], lambda img: p2_img_lbl.configure(image=img) if img else None
+            )
+
+        scroll = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
+        scroll.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+        col_hdr = ctk.CTkFrame(scroll, fg_color="transparent")
+        col_hdr.pack(fill="x", padx=4, pady=(0, 6))
+
+        ctk.CTkLabel(
+            col_hdr, text="Rating", font=(FONT_FAMILY, 12, "bold"), text_color=MARKET_VALUE_COLOR, width=120, anchor="e"
+        ).pack(side="left", padx=20)
+        ctk.CTkLabel(
+            col_hdr, text="Rating", font=(FONT_FAMILY, 12, "bold"), text_color=MARKET_VALUE_COLOR, width=120, anchor="w"
+        ).pack(side="right", padx=20)
+        ctk.CTkLabel(
+            col_hdr, text="Attribute", font=(FONT_FAMILY, 12, "bold"), text_color=MARKET_VALUE_COLOR, anchor="center"
+        ).pack(fill="x", expand=True)
+
+        for i, (attr, winner) in enumerate(report.items()):
+            row_bg = ROW_BG_EVEN if i % 2 == 0 else ROW_BG_ODD
+            row = ctk.CTkFrame(scroll, fg_color=row_bg, corner_radius=6)
+            row.pack(fill="x", pady=3, padx=4)
+
+            if attr == "MARKET VALUE":
+                try:
+                    v1_raw = int(player1.get(attr, 0) or 0)
+                    v2_raw = int(player2.get(attr, 0) or 0)
+                    val1 = f"€{self.squad_rating.format_market_value(v1_raw)}" if v1_raw else "-"
+                    val2 = f"€{self.squad_rating.format_market_value(v2_raw)}" if v2_raw else "-"
+                except ValueError, TypeError:
+                    val1 = str(player1.get(attr, "-"))
+                    val2 = str(player2.get(attr, "-"))
+            else:
+                val1 = str(player1.get(attr, "-"))
+                val2 = str(player2.get(attr, "-"))
+
+            p1_won = winner == p1_name
+            p2_won = winner == p2_name
+            draw = winner == "draw"
+
+            p1_color = COMPARE_P1_COLOR if p1_won else COMPARE_DRAW_COLOR if draw else PROFILE_ATTR_DEFAULT_COLOR
+            p2_color = COMPARE_P2_COLOR if p2_won else COMPARE_DRAW_COLOR if draw else PROFILE_ATTR_DEFAULT_COLOR
+
+            ctk.CTkLabel(
+                row, text=val1, font=(FONT_FAMILY, 16, "bold"), text_color=p1_color, width=120, anchor="e"
+            ).pack(side="left", padx=20, pady=8)
+
+            ctk.CTkLabel(
+                row, text=val2, font=(FONT_FAMILY, 16, "bold"), text_color=p2_color, width=120, anchor="w"
+            ).pack(side="right", padx=20, pady=8)
+
+            ctk.CTkLabel(
+                row,
+                text=attr.title(),
+                font=(FONT_FAMILY, 14, "bold"),
+                text_color=PROFILE_KEY_LABEL_COLOR,
+                anchor="center",
+            ).pack(fill="x", expand=True, pady=8)
 
     def _update_criteria_chips(self) -> None:
         """Refresh the active criteria chips row beneath the search bar."""

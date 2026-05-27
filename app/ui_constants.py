@@ -1,7 +1,7 @@
 """UI constants for the ScoutIQ application."""
 
 APP_TITLE: str = "ScoutIQ"
-WINDOW_GEOMETRY: str = "1200x1000"
+WINDOW_GEOMETRY: str = "1400x1000"
 DEFAULT_FORMATION: str = "4-3-3"
 
 DATASET_PATH: str = "dataset/example_dataset.csv"
@@ -112,6 +112,9 @@ ALLOWED_IMAGE_SCHEMES: set[str] = {"http", "https"}
 IMAGE_FETCH_TIMEOUT_SECONDS: int = 6
 BAD_STAR_COLOUR_TRESHOLD: float = 3.0
 MED_STAR_COLOUR_TRESHOLD: float = 4.0
+COMPARE_P1_COLOR: str = "#60a5fa"
+COMPARE_P2_COLOR: str = "#f87171"
+COMPARE_DRAW_COLOR: str = "#475569"
 
 SEARCH_PAGE_SIZE: int = 20
 SEARCH_RESULTS_CACHE_SIZE: int = 20
@@ -172,6 +175,8 @@ WATCHLIST_STAR_ACTIVE_COLOR: str = "#fbbf24"
 WATCHLIST_STAR_INACTIVE_COLOR: str = "#4b5563"
 PROFILE_EDIT_BTN_COLOR: str = "#1e3a5f"
 PROFILE_EDIT_BTN_HOVER: str = "#1d4ed8"
+PROFILE_MV_LABEL_COLOR: str = "#a78bfa"
+PROFILE_KEY_LABEL_COLOR: str = "#7c9bb5"
 
 SORT_ICON_PATH: str = "icons/sort.png"
 SWAP_ICON_PATH: str = "icons/swap.png"

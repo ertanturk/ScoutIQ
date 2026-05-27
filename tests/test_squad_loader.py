@@ -1,7 +1,7 @@
 """Unit tests for the SquadLoader class."""
 
 import json
-from pathlib import Path  # noqa: TC003
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest

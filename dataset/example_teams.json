@@ -1,0 +1,600 @@
+{
+    "RIYAL FC": [
+        {
+            "name": "Arturo Ramírez",
+            "position": "GK"
+        },
+        {
+            "name": "Fran Rosales",
+            "position": "RB"
+        },
+        {
+            "name": "Nicolás Capraro",
+            "position": "CB"
+        },
+        {
+            "name": "Ander Blanco",
+            "position": "CB"
+        },
+        {
+            "name": "Nouhou Buck",
+            "position": "LB"
+        },
+        {
+            "name": "Patrick de Paula",
+            "position": "CDM"
+        },
+        {
+            "name": "Giovanni Pavani",
+            "position": "CM"
+        },
+        {
+            "name": "Samuel Gidi",
+            "position": "CM"
+        },
+        {
+            "name": "Joaquín Kruszelnicki",
+            "position": "RW"
+        },
+        {
+            "name": "Bilel Tafni",
+            "position": "LW"
+        },
+        {
+            "name": "Gabriel Arditi",
+            "position": "ST"
+        }
+    ],
+    "BURSASPOR": [
+        {
+            "name": "Onur Yıldırım",
+            "position": "GK"
+        },
+        {
+            "name": "Abdurrahman Üresin",
+            "position": "RB"
+        },
+        {
+            "name": "Alessandro Boi",
+            "position": "CB"
+        },
+        {
+            "name": "Miguel Pérez",
+            "position": "CB"
+        },
+        {
+            "name": "Jilmar Torres",
+            "position": "LB"
+        },
+        {
+            "name": "Scott Robertson",
+            "position": "CDM"
+        },
+        {
+            "name": "Marco De Crescenzo",
+            "position": "CDM"
+        },
+        {
+            "name": "Damian Coric",
+            "position": "CAM"
+        },
+        {
+            "name": "Ezequiel Aguirre",
+            "position": "RW"
+        },
+        {
+            "name": "David Díaz",
+            "position": "LW"
+        },
+        {
+            "name": "Duje Korac",
+            "position": "ST"
+        }
+    ],
+    "GALACTICOS": [
+        {
+            "name": "Josué Koch",
+            "position": "GK"
+        },
+        {
+            "name": "Pape Ndiaye",
+            "position": "CB"
+        },
+        {
+            "name": "Jakub Pestka",
+            "position": "CB"
+        },
+        {
+            "name": "Johane Mbati Kaine",
+            "position": "CB"
+        },
+        {
+            "name": "Emre Özsarı",
+            "position": "CDM"
+        },
+        {
+            "name": "Albin Hjelm",
+            "position": "CM"
+        },
+        {
+            "name": "Mani Davidson",
+            "position": "CM"
+        },
+        {
+            "name": "Asier Osambela",
+            "position": "CAM"
+        },
+        {
+            "name": "Gabri Ortega",
+            "position": "CF"
+        },
+        {
+            "name": "Alessandro De Respinis",
+            "position": "ST"
+        },
+        {
+            "name": "Pablo Thomaz",
+            "position": "ST"
+        }
+    ],
+    "MANCHESTER BLUE": [
+        {
+            "name": "Nicolò Cinelli",
+            "position": "GK"
+        },
+        {
+            "name": "Giuseppe Liso",
+            "position": "RB"
+        },
+        {
+            "name": "Lalas Abubakar",
+            "position": "CB"
+        },
+        {
+            "name": "Jonathan Norbye",
+            "position": "CB"
+        },
+        {
+            "name": "Diego Martín",
+            "position": "LB"
+        },
+        {
+            "name": "Rareș Mezdrea",
+            "position": "CM"
+        },
+        {
+            "name": "Florin Grancea",
+            "position": "CM"
+        },
+        {
+            "name": "Léo Djelaoui",
+            "position": "CM"
+        },
+        {
+            "name": "Giorgio Puzzoli",
+            "position": "RW"
+        },
+        {
+            "name": "Juan Blanco",
+            "position": "LW"
+        },
+        {
+            "name": "Adriano Marzeglia",
+            "position": "ST"
+        }
+    ],
+    "MADRID BLANCOS": [
+        {
+            "name": "Matteo Grandi",
+            "position": "GK"
+        },
+        {
+            "name": "Nathan Asiimwe",
+            "position": "RB"
+        },
+        {
+            "name": "Csaba Spandler",
+            "position": "CB"
+        },
+        {
+            "name": "Shuto Nagano",
+            "position": "CB"
+        },
+        {
+            "name": "Jacques Ekomié",
+            "position": "LB"
+        },
+        {
+            "name": "Rhys Chadwick",
+            "position": "CDM"
+        },
+        {
+            "name": "Srdjan Grahovac",
+            "position": "CDM"
+        },
+        {
+            "name": "Caio Rafael",
+            "position": "CAM"
+        },
+        {
+            "name": "Luca Langoni",
+            "position": "RW"
+        },
+        {
+            "name": "Diego Perotti",
+            "position": "LW"
+        },
+        {
+            "name": "Rodrigo Miriuta",
+            "position": "ST"
+        }
+    ],
+    "MILAN ROSSONERI": [
+        {
+            "name": "Adam Matysek",
+            "position": "GK"
+        },
+        {
+            "name": "Niccolò Rosseti",
+            "position": "CB"
+        },
+        {
+            "name": "Gilberto Adame",
+            "position": "CB"
+        },
+        {
+            "name": "Alec Mudimu",
+            "position": "CB"
+        },
+        {
+            "name": "Bastian Müller",
+            "position": "CDM"
+        },
+        {
+            "name": "Vasilios Kavourinos",
+            "position": "CM"
+        },
+        {
+            "name": "Luca Bugani",
+            "position": "CM"
+        },
+        {
+            "name": "Andrea Marzola",
+            "position": "CAM"
+        },
+        {
+            "name": "Hindolo Mustapha",
+            "position": "CAM"
+        },
+        {
+            "name": "Marciano Sanca",
+            "position": "ST"
+        },
+        {
+            "name": "Julian Joachim",
+            "position": "ST"
+        }
+    ],
+    "MUNICH ROTEN": [
+        {
+            "name": "Matteo Antignani",
+            "position": "GK"
+        },
+        {
+            "name": "Luis Advíncula",
+            "position": "RB"
+        },
+        {
+            "name": "Federico León",
+            "position": "CB"
+        },
+        {
+            "name": "Alperen Bekli",
+            "position": "CB"
+        },
+        {
+            "name": "Bradley Slade",
+            "position": "LB"
+        },
+        {
+            "name": "Oskar Lesniak",
+            "position": "CDM"
+        },
+        {
+            "name": "Jakub Stefanik",
+            "position": "CM"
+        },
+        {
+            "name": "Idrissa Touré",
+            "position": "CM"
+        },
+        {
+            "name": "Jaume Piñol",
+            "position": "CAM"
+        },
+        {
+            "name": "Domenico Coiro",
+            "position": "ST"
+        },
+        {
+            "name": "Alex Henrique",
+            "position": "ST"
+        }
+    ],
+    "PARIS ROUGE": [
+        {
+            "name": "Vasco Viana",
+            "position": "GK"
+        },
+        {
+            "name": "Kelvin Amian",
+            "position": "RB"
+        },
+        {
+            "name": "Mason Barrett",
+            "position": "CB"
+        },
+        {
+            "name": "Jérôme Deplanche",
+            "position": "CB"
+        },
+        {
+            "name": "Jayden Meghoma",
+            "position": "LB"
+        },
+        {
+            "name": "Takahiro Nakazato",
+            "position": "CDM"
+        },
+        {
+            "name": "Stephen Herdsman",
+            "position": "CM"
+        },
+        {
+            "name": "Cody Johnson",
+            "position": "CM"
+        },
+        {
+            "name": "Jie Zou",
+            "position": "RW"
+        },
+        {
+            "name": "Daniel Smuga",
+            "position": "LW"
+        },
+        {
+            "name": "Rodrigo Asamoah",
+            "position": "ST"
+        }
+    ],
+    "LONDON GUNNERS": [
+        {
+            "name": "Kelle Roos",
+            "position": "GK"
+        },
+        {
+            "name": "Madiou Keita",
+            "position": "CB"
+        },
+        {
+            "name": "Nathan Heller",
+            "position": "CB"
+        },
+        {
+            "name": "Mads Fenger",
+            "position": "CB"
+        },
+        {
+            "name": "Jan Muller",
+            "position": "CM"
+        },
+        {
+            "name": "Geremi Perera",
+            "position": "CM"
+        },
+        {
+            "name": "Bernardo Valim",
+            "position": "CAM"
+        },
+        {
+            "name": "Javi Currás",
+            "position": "CAM"
+        },
+        {
+            "name": "Riyad Mahrez",
+            "position": "RW"
+        },
+        {
+            "name": "Abdullah Telli",
+            "position": "LW"
+        },
+        {
+            "name": "Terrence Boyd",
+            "position": "ST"
+        }
+    ],
+    "AMSTERDAM GODEN": [
+        {
+            "name": "Marcel Zapytowski",
+            "position": "GK"
+        },
+        {
+            "name": "Josh Acheampong",
+            "position": "RB"
+        },
+        {
+            "name": "João Paulo",
+            "position": "CB"
+        },
+        {
+            "name": "Sahmkou Camara",
+            "position": "CB"
+        },
+        {
+            "name": "Josué Escartin",
+            "position": "CB"
+        },
+        {
+            "name": "Diego Contento",
+            "position": "LB"
+        },
+        {
+            "name": "Alessandro Cazzamalli",
+            "position": "CM"
+        },
+        {
+            "name": "Callum Bates",
+            "position": "CM"
+        },
+        {
+            "name": "Alessandro Marchi",
+            "position": "CM"
+        },
+        {
+            "name": "Adam Cristman",
+            "position": "ST"
+        },
+        {
+            "name": "Celal Bozkurt",
+            "position": "ST"
+        }
+    ],
+    "LISBON LEÕES": [
+        {
+            "name": "Mustafa Adigüzel",
+            "position": "GK"
+        },
+        {
+            "name": "Nathan Fromaget",
+            "position": "RB"
+        },
+        {
+            "name": "Pavel Kaloshin",
+            "position": "CB"
+        },
+        {
+            "name": "Matthias Maak",
+            "position": "CB"
+        },
+        {
+            "name": "Stoyan Pergelov",
+            "position": "LB"
+        },
+        {
+            "name": "Abderrahman Amal",
+            "position": "CDM"
+        },
+        {
+            "name": "Enoch Kofi Adu",
+            "position": "CDM"
+        },
+        {
+            "name": "Borna Knezovic",
+            "position": "CAM"
+        },
+        {
+            "name": "Adrian Przyborek",
+            "position": "CAM"
+        },
+        {
+            "name": "Jaime Cuesta",
+            "position": "ST"
+        },
+        {
+            "name": "Moussa Soumano",
+            "position": "ST"
+        }
+    ],
+    "TURIN BIANCONERI": [
+        {
+            "name": "Alessandro De Luca",
+            "position": "GK"
+        },
+        {
+            "name": "Dimitri Foulquier",
+            "position": "RB"
+        },
+        {
+            "name": "Finn Sundstrom",
+            "position": "CB"
+        },
+        {
+            "name": "Matte Smets",
+            "position": "CB"
+        },
+        {
+            "name": "Gabriel Torres",
+            "position": "LB"
+        },
+        {
+            "name": "Pedro Borges",
+            "position": "CM"
+        },
+        {
+            "name": "Luca Piraccini",
+            "position": "CAM"
+        },
+        {
+            "name": "Levi Roeland",
+            "position": "CAM"
+        },
+        {
+            "name": "Christopher Cristaldo",
+            "position": "RW"
+        },
+        {
+            "name": "Benhur Keser",
+            "position": "LW"
+        },
+        {
+            "name": "Ryan Schied",
+            "position": "ST"
+        }
+    ],
+    "DORTMUND SCHWARZGELBEN": [
+        {
+            "name": "Mahdi El Makhfi",
+            "position": "GK"
+        },
+        {
+            "name": "Marek Nikl",
+            "position": "CB"
+        },
+        {
+            "name": "Romain Lahure",
+            "position": "CB"
+        },
+        {
+            "name": "Oliver Steurer",
+            "position": "CB"
+        },
+        {
+            "name": "Milot Sinani",
+            "position": "CDM"
+        },
+        {
+            "name": "Grgo Zivkovic",
+            "position": "CDM"
+        },
+        {
+            "name": "Mathis Abily",
+            "position": "CM"
+        },
+        {
+            "name": "Paul Harvey",
+            "position": "CM"
+        },
+        {
+            "name": "Björn Beyens",
+            "position": "CAM"
+        },
+        {
+            "name": "Tomasz Frankowski",
+            "position": "ST"
+        },
+        {
+            "name": "Tony Djim",
+            "position": "ST"
+        }
+    ]
+}
