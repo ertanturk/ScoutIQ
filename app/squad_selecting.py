@@ -16,6 +16,7 @@ from .exceptions import (
     TacticValidationError,
     TemplateNotFoundError,
 )
+from .squad_rating import SquadRating
 from .tactic_validation import TacticLimitError, validate_tactic_limits
 
 logger = logging.getLogger(__name__)
@@ -50,11 +51,15 @@ DEPTH_BANDS: Final[list[set[str]]] = [
 class SquadSelector:
     """Manages formation selection and slot tracking for step-by-step player assignment."""
 
+    TOP_CANDIDATES: Final = 5
+
     def __init__(self, data_handler: DataHandler) -> None:
         self.data_handler = data_handler
         self.selected_tactic: list[str] = []
         # None indicates an unfilled slot in the formation
         self.assigned_players: list[str | None] = []
+        self._squad_rating = SquadRating()
+        self._position_candidates_cache: dict[str, list[dict]] = {}
 
     def set_tactic(self, positions: list[str]) -> bool:
         """Define the formation tactic slots manually."""
@@ -91,6 +96,7 @@ class SquadSelector:
             raise TacticValidationError(f"Tactic validation failed: {exc}") from exc
         self.selected_tactic = list(positions)
         self.assigned_players = [None] * len(self.selected_tactic)
+        self._position_candidates_cache = {}
         logger.info("Tactic layout locked: %s. Ready for slot-tracked assignment.", self.selected_tactic)
         return True
 
@@ -293,6 +299,54 @@ class SquadSelector:
         except OSError as exc:
             logger.exception("File error while saving squad JSON configuration.")
             raise SquadSaveError("File error while saving squad JSON configuration.") from exc
+
+    def pick_best_players_for_tactic(self) -> None:
+        """Assign the best random available players to the current tactic slots while respecting position requirements."""  # noqa: E501
+        if not self.selected_tactic:
+            logger.error("Cannot pick best players for squad. Select a valid tactic layout first.")
+            raise SquadAssignmentError("Cannot pick best players for squad. Select a valid tactic layout first.")
+
+        for slot_index, position in enumerate(self.selected_tactic):
+            if self.assigned_players[slot_index] is not None:
+                continue
+
+            if position not in self._position_candidates_cache:
+                raw_candidates = self.data_handler.filter_players({"POSITION": position})
+                evaluated: list[tuple[dict, float]] = [
+                    (player, self._squad_rating.evaluate_player_for_slot(player, position)["stars"])
+                    for player in raw_candidates
+                ]
+                evaluated.sort(key=lambda x: x[1], reverse=True)
+                self._position_candidates_cache[position] = [p for p, _ in evaluated]
+                logger.debug(
+                    "Cached %d candidates for position %s.",
+                    len(self._position_candidates_cache[position]),
+                    position,
+                )
+            sorted_candidates = self._position_candidates_cache[position]
+            available = [
+                player
+                for player in sorted_candidates
+                if f"{player.get('NAME', '').strip()} {player.get('SURNAME', '').strip()}" not in self.assigned_players
+            ]
+            if not available:
+                logger.warning(
+                    "No available players for position %s at slot %d. Slot left empty.",
+                    position,
+                    slot_index,
+                )
+                continue
+            top_n = available[: self.TOP_CANDIDATES]
+            selected = secrets.choice(top_n)
+            clean_name = f"{selected.get('NAME', '').strip()} {selected.get('SURNAME', '').strip()}"
+            self.assigned_players[slot_index] = clean_name
+            logger.info(
+                "Picked '%s' (top-%d pool) for slot %d (%s).",
+                clean_name,
+                self.TOP_CANDIDATES,
+                slot_index,
+                position,
+            )
 
 
 if __name__ == "__main__":

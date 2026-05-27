@@ -579,6 +579,19 @@ class ScoutIQ(ctk.CTk):
         self.btn_random.pack(side="right", padx=(4, 0))
         _Tooltip(self.btn_random, "Randomly fill empty slots")
 
+        self.btn_best_xi: ctk.CTkButton = ctk.CTkButton(
+            self.right_header,
+            text="★",
+            width=30,
+            fg_color="transparent",
+            text_color=OPERATION_BUTTON_COLOR,
+            hover_color=WINDOW_CHANGE_BUTTON_HOVER_COLOR,
+            font=(FONT_FAMILY, 16, "bold"),
+            command=self._handle_pick_best,
+        )
+        self.btn_best_xi.pack(side="right", padx=(4, 0))
+        _Tooltip(self.btn_best_xi, "Pick best random available players for each slot")
+
         self.filter_btn: ctk.CTkButton = ctk.CTkButton(
             self.right_header,
             text="",
@@ -1846,6 +1859,15 @@ class ScoutIQ(ctk.CTk):
             show_status(self.status_label, self.after, "Squad randomized successfully.")
         except SquadSelectionError as exc:
             show_status(self.status_label, self.after, f"Randomization failed: {exc}", is_error=True)
+
+    def _handle_pick_best(self) -> None:
+        """Fill empty squad slots with the highest-rated available players and refresh UI."""
+        try:
+            self.squad_selector.pick_best_players_for_tactic()
+            self._refresh_ui()
+            show_status(self.status_label, self.after, "Best eleven picked successfully.")
+        except SquadSelectionError as exc:
+            show_status(self.status_label, self.after, f"Pick best failed: {exc}", is_error=True)
 
     def _refresh_ui(self) -> None:
         """Redraw both the pitch nodes and the squad list based on current state."""
