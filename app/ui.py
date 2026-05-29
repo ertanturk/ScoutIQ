@@ -1,13 +1,8 @@
 """User interface module for the ScoutIQ application, built using customtkinter."""
 
 import contextlib
-import io
-import json
 import logging
-import threading
 import tkinter as tk
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
@@ -29,6 +24,7 @@ from app.exceptions import (
     SquadSaveError,
     SquadSelectionError,
 )
+from app.image_handler import ImageHandler
 from app.node import PitchLayout
 from app.squad_loader import SquadLoader
 from app.squad_rating import SquadRating
@@ -137,12 +133,12 @@ from app.ui_helper import (
     build_profile_top_bar,
     get_color_for_position,
     get_profile_attribute_color,
-    is_allowed_image_url,
     make_avatar_placeholder,
     prepare_dialog,
     resize_pitch_image,
     show_status,
 )
+from app.watchlist_manager import WatchlistManager
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +159,10 @@ class ScoutIQ(ctk.CTk):
         self.data_handler: DataHandler = DataHandler(DATASET_PATH)
         self.squad_selector: SquadSelector = SquadSelector(self.data_handler)
         self.squad_rating: SquadRating = SquadRating()
-
+        self.watchlist_manager = WatchlistManager(WATCHLIST_PATH, self.data_handler)
+        self.image_handler = ImageHandler(
+            cache_dir="image_cache", max_workers=4, timeout=IMAGE_FETCH_TIMEOUT_SECONDS, max_files=20
+        )
         self.pitch_base_image: Image.Image | None = None
         self.pitch_image_tk: ImageTk.PhotoImage | None = None
         self._last_pitch_size: tuple[int, int] = (0, 0)
@@ -178,8 +177,6 @@ class ScoutIQ(ctk.CTk):
         self.dice_icon: ctk.CTkImage | None = None
         self.app_icon: ImageTk.PhotoImage | None = None
 
-        self.player_image_cache: dict[str, ctk.CTkImage] = {}
-        self.player_image_tasks: set[str] = set()
         self.avatar_image_refs: dict[ctk.CTkLabel, ctk.CTkImage] = {}
         self.list_rows: list[tk.Widget] = []
         self.sort_by_rating: bool = False
@@ -194,8 +191,6 @@ class ScoutIQ(ctk.CTk):
         self._profile_origin: str = "tactical"
         self._search_origin: str = "search"
         self._profile_watch_btn: ctk.CTkButton | None = None
-        self._watchlist: set[int] = set()
-        self._load_watchlist()
 
         self._initialize_dataset()
         self._load_images()
@@ -255,96 +250,6 @@ class ScoutIQ(ctk.CTk):
                 self.app_icon = ImageTk.PhotoImage(Image.open(APP_ICON_PATH))
             except OSError as exc:
                 logger.warning("Failed to load app icon: %s", exc)
-
-    def _load_player_image_async(self, url: str, callback: PlayerImageCallback) -> None:
-        """Fetch player image from URL in the background and call back on UI thread."""
-        if url in self.player_image_cache:
-            callback(self.player_image_cache[url])
-            return
-        if url in self.player_image_tasks:
-            return
-        if not is_allowed_image_url(url):
-            self._finish_player_image(url, None, callback)
-            return
-        self.player_image_tasks.add(url)
-
-        def worker() -> None:
-            if not is_allowed_image_url(url):
-                self.after(0, lambda: self._finish_player_image(url, None, callback))
-                return
-            try:
-                request = urllib.request.Request(  # noqa: S310
-                    url,
-                    headers={"User-Agent": "Mozilla/5.0"},
-                )
-                with urllib.request.urlopen(  # noqa: S310   # nosec: C901
-                    request,
-                    timeout=IMAGE_FETCH_TIMEOUT_SECONDS,
-                ) as response:
-                    data = response.read()
-                self.after(0, lambda: self._create_player_image(url, data, callback))
-            except OSError, urllib.error.URLError, ValueError:
-                self.after(0, lambda: self._finish_player_image(url, None, callback))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _load_large_player_image_async(self, url: str, callback: PlayerImageCallback) -> None:
-        """Fetch player image from URL in the background and scale it up for the profile view."""
-        if not is_allowed_image_url(url):
-            callback(None)
-            return
-
-        def worker() -> None:
-            if not is_allowed_image_url(url):
-                self.after(0, lambda: callback(None))
-                return
-            try:
-                request = urllib.request.Request(  # noqa: S310
-                    url,
-                    headers={"User-Agent": "Mozilla/5.0"},
-                )
-                with urllib.request.urlopen(  # noqa: S310  # nosec: C901
-                    request,
-                    timeout=IMAGE_FETCH_TIMEOUT_SECONDS,
-                ) as response:
-                    data = response.read()
-
-                def ui_thread() -> None:
-                    try:
-                        pil_image = Image.open(io.BytesIO(data)).convert("RGBA")
-                        ctk_image = ctk.CTkImage(
-                            light_image=pil_image,
-                            dark_image=pil_image,
-                            size=PROFILE_AVATAR_SIZE,
-                        )
-                        callback(ctk_image)
-                    except OSError, ValueError:
-                        callback(None)
-
-                self.after(0, ui_thread)
-            except OSError, urllib.error.URLError, ValueError:
-                self.after(0, lambda: callback(None))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _create_player_image(self, url: str, data: bytes, callback: PlayerImageCallback) -> None:
-        """Create a Tk-compatible image on the UI thread."""
-        try:
-            pil_image = Image.open(io.BytesIO(data)).convert("RGBA")
-            ctk_image = ctk.CTkImage(
-                light_image=pil_image,
-                dark_image=pil_image,
-                size=AVATAR_SIZE,
-            )
-            self.player_image_cache[url] = ctk_image
-            self._finish_player_image(url, ctk_image, callback)
-        except OSError, ValueError:
-            self._finish_player_image(url, None, callback)
-
-    def _finish_player_image(self, url: str, image: ctk.CTkImage | None, callback: PlayerImageCallback) -> None:
-        """Finalize async image load and update the UI."""
-        self.player_image_tasks.discard(url)
-        callback(image)
 
     def build_header(self) -> None:
         """Construct the header section with title, grouped tactical and file action buttons."""
@@ -1158,7 +1063,7 @@ class ScoutIQ(ctk.CTk):
         age_label.pack(side="right")
 
         player_id = int(player_data.get("ID", 0))
-        is_watching = self._is_in_watchlist(player_id)
+        is_watching = self.watchlist_manager.is_in_watchlist(player_id)
         watch_lbl = ctk.CTkLabel(
             row,
             text="★" if is_watching else "☆",
@@ -1171,7 +1076,7 @@ class ScoutIQ(ctk.CTk):
 
         def toggle_watch(_e: tk.Event) -> str:
             pid = int(player_data.get("ID", 0))
-            is_now = self._toggle_watchlist(pid)
+            is_now = self.watchlist_manager.toggle_watchlist(pid)
             watch_lbl.configure(
                 text="★" if is_now else "☆",
                 text_color=WATCHLIST_STAR_ACTIVE_COLOR if is_now else WATCHLIST_STAR_INACTIVE_COLOR,
@@ -1293,12 +1198,18 @@ class ScoutIQ(ctk.CTk):
         ).pack()
 
         if player1.get("PLAYER IMAGE"):
-            self._load_large_player_image_async(
-                player1["PLAYER IMAGE"], lambda img: p1_img_lbl.configure(image=img) if img else None
+            self.image_handler.load_player_image_async(
+                player1["PLAYER IMAGE"],
+                PROFILE_AVATAR_SIZE,
+                self,
+                lambda img: p1_img_lbl.configure(image=img) if img else None,
             )
         if player2.get("PLAYER IMAGE"):
-            self._load_large_player_image_async(
-                player2["PLAYER IMAGE"], lambda img: p2_img_lbl.configure(image=img) if img else None
+            self.image_handler.load_player_image_async(
+                player2["PLAYER IMAGE"],
+                PROFILE_AVATAR_SIZE,
+                self,
+                lambda img: p2_img_lbl.configure(image=img) if img else None,
             )
 
         scroll = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
@@ -1407,41 +1318,9 @@ class ScoutIQ(ctk.CTk):
         text = "\u2699\u2002Criteria" + (f" ({count})" if count else "")
         self.criteria_btn.configure(text=text)
 
-    def _load_watchlist(self) -> None:
-        """Load watchlist player IDs from disk."""
-        try:
-            with Path(WATCHLIST_PATH).open(encoding="utf-8") as f:  # type: ignore[attr-defined]
-                data = json.load(f)
-            if isinstance(data, list):
-                self._watchlist = {int(x) for x in data if str(x).isdigit()}
-        except OSError, json.JSONDecodeError, ValueError:
-            self._watchlist = set()
-
-    def _save_watchlist(self) -> None:
-        """Persist current watchlist to disk."""
-        try:
-            with Path(WATCHLIST_PATH).open(mode="w", encoding="utf-8") as f:  # type: ignore[attr-defined]
-                json.dump(sorted(self._watchlist), f, indent=2)
-        except OSError:
-            show_status(self.status_label, self.after, "Failed to save watchlist.", is_error=True)
-
-    def _is_in_watchlist(self, player_id: int) -> bool:
-        return int(player_id) in self._watchlist
-
-    def _toggle_watchlist(self, player_id: int) -> bool:
-        """Toggle player in/out of watchlist. Returns True if now in watchlist."""
-        pid = int(player_id)
-        if pid in self._watchlist:
-            self._watchlist.discard(pid)
-            self._save_watchlist()
-            return False
-        self._watchlist.add(pid)
-        self._save_watchlist()
-        return True
-
     def _toggle_watchlist_profile(self, player_id: int) -> None:
         """Toggle watchlist from the profile top bar and update the button."""
-        is_now = self._toggle_watchlist(player_id)
+        is_now = self.watchlist_manager.toggle_watchlist(player_id)
         if hasattr(self, "_profile_watch_btn") and self._profile_watch_btn and self._profile_watch_btn.winfo_exists():
             self._profile_watch_btn.configure(
                 text="\u2605  Watching" if is_now else "\u2606  Watchlist",
@@ -1675,8 +1554,7 @@ class ScoutIQ(ctk.CTk):
 
     def _clear_watchlist(self) -> None:
         """Remove all players from the watchlist and refresh the watchlist view."""
-        self._watchlist.clear()
-        self._save_watchlist()
+        self.watchlist_manager.clear_all()
         self._search_total_results = []
         self._search_page = 1
         self._render_search_page()
@@ -1742,7 +1620,7 @@ class ScoutIQ(ctk.CTk):
         self.search_pagination_bar.grid(row=4, column=0, sticky="ew", padx=16, pady=(4, 10))
         self.search_pagination_bar.grid_columnconfigure(1, weight=1)
 
-        wl_players = [p for p in self.data_handler.players if self._is_in_watchlist(int(p.get("ID", -1)))]
+        wl_players = self.watchlist_manager.get_watchlist_players()
         self._search_total_results = wl_players
         self._search_page = 1
         self._render_search_page()
@@ -2051,8 +1929,10 @@ class ScoutIQ(ctk.CTk):
         if assigned_player and evaluated:
             avatar_url = player_data.get("PLAYER IMAGE") if player_data else None
             if avatar_url:
-                self._load_player_image_async(
+                self.image_handler.load_player_image_async(
                     avatar_url,
+                    AVATAR_SIZE,
+                    self,
                     lambda img, label=avatar_label: apply_avatar_image(
                         label,
                         img,
@@ -2448,8 +2328,10 @@ class ScoutIQ(ctk.CTk):
         if assigned_player and evaluated:
             avatar_url = player_data.get("PLAYER IMAGE") if player_data else None
             if avatar_url:
-                self._load_player_image_async(
+                self.image_handler.load_player_image_async(
                     avatar_url,
+                    AVATAR_SIZE,
+                    self,
                     lambda img, label=avatar_label: apply_avatar_image(
                         label,
                         img,
@@ -2673,7 +2555,7 @@ class ScoutIQ(ctk.CTk):
         search_entry.focus_set()
         execute_search()
 
-    def _show_player_profile(
+    def _show_player_profile(  # noqa: C901
         self,
         player_data: dict[str, Any] | None,
         evaluated: dict[str, Any] | None,
@@ -2706,7 +2588,7 @@ class ScoutIQ(ctk.CTk):
         top_bar = build_profile_top_bar(self.full_profile_frame, self._close_player_profile, button_text=back_text)
 
         player_id = int(player_data.get("ID", 0))
-        is_watching = self._is_in_watchlist(player_id)
+        is_watching = self.watchlist_manager.is_in_watchlist(player_id)
         self._profile_watch_btn = ctk.CTkButton(
             top_bar,
             text="\u2605  Watching" if is_watching else "\u2606  Watchlist",
@@ -2748,10 +2630,32 @@ class ScoutIQ(ctk.CTk):
             player_data,
             evaluated,
             get_position_color=get_color_for_position,
-            load_large_image_async=self._load_large_player_image_async,
+            load_large_image_async=lambda *args, **kwargs: None,  # noqa: ARG005
             apply_avatar_image=apply_avatar,
             user_icon=profile_fallback,
         )
+        big_avatar_label = build_profile_header(
+            self.full_profile_frame,
+            player_data,
+            evaluated,
+            get_position_color=get_color_for_position,
+            load_large_image_async=lambda *args, **kwargs: None,  # noqa: ARG005
+            apply_avatar_image=apply_avatar,
+            user_icon=profile_fallback,
+        )
+        for widget in self.full_profile_frame.winfo_children():
+            if isinstance(widget, ctk.CTkFrame):
+                for sub_widget in widget.winfo_children():
+                    if isinstance(sub_widget, ctk.CTkFrame) and sub_widget.winfo_width() == 120:  # noqa: PLR2004
+                        for internal in sub_widget.winfo_children():
+                            if isinstance(internal, ctk.CTkLabel):
+                                big_avatar_label = internal
+                                break
+        avatar_url = player_data.get("PLAYER IMAGE")
+        if avatar_url and big_avatar_label:
+            self.image_handler.load_player_image_async(
+                avatar_url, PROFILE_AVATAR_SIZE, self, lambda img: apply_avatar(big_avatar_label, img)
+            )
         build_profile_attributes(
             self.full_profile_frame,
             player_data,
@@ -2929,8 +2833,3 @@ class ScoutIQ(ctk.CTk):
             hover_color=WINDOW_CHANGE_BUTTON_COLOR,
             command=dialog.destroy,
         ).pack(fill="x", padx=12, pady=(0, 12))
-
-
-if __name__ == "__main__":
-    app = ScoutIQ()
-    app.mainloop()

@@ -11,7 +11,6 @@ from PIL import Image, ImageTk
 
 from app.node import COLOR_MAP
 from app.ui_constants import (
-    ALLOWED_IMAGE_SCHEMES,
     DIALOG_TOPMOST,
     FILE_GROUP_BG_COLOR,
     FONT_FAMILY,
@@ -138,11 +137,6 @@ def resize_pitch_image(
     return ImageTk.PhotoImage(resized)
 
 
-def is_allowed_image_url(url: str) -> bool:
-    """Validate image URL scheme for remote fetching."""
-    return url.split(":", 1)[0] in ALLOWED_IMAGE_SCHEMES
-
-
 def apply_avatar_image(
     avatar_label: ctk.CTkLabel,
     image: ctk.CTkImage | None,
@@ -259,7 +253,7 @@ def build_profile_header(  # noqa: PLR0913
     load_large_image_async: Callable[[str, Callable[[ctk.CTkImage | None], None]], None],
     apply_avatar_image: Callable[[ctk.CTkLabel, ctk.CTkImage | None], None],
     user_icon: ctk.CTkImage | None,
-) -> None:
+) -> ctk.CTkLabel:
     """Render the profile header banner with avatar and summary widgets."""
     header_banner = ctk.CTkFrame(
         parent,
@@ -352,6 +346,7 @@ def build_profile_header(  # noqa: PLR0913
         text_color=PROFILE_AGE_VALUE_COLOR,
         anchor="center",
     ).pack(anchor="center", pady=(2, 0))
+    return big_avatar_label
 
 
 def build_profile_attributes(

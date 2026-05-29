@@ -15,6 +15,14 @@ def main() -> None:
         app.wm_iconphoto(True, photo)  # noqa: FBT003
 
     app.after(100, _set_linux_icon)
+    app.protocol(
+        "WM_DELETE_WINDOW",
+        lambda: [
+            app.image_handler.shutdown(),
+            app.image_handler.clear_disk_cache(),
+            app.destroy(),
+        ],
+    )
     app.mainloop()
 
 

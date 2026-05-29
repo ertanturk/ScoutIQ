@@ -48,7 +48,8 @@ ignore = [
     "TRY003",
     "EM101",
     "EM102",
-    "UP035"
+    "UP035",
+    "PGH003"
 ]
 
 [tool.ruff.lint.per-file-ignores]
