@@ -63,6 +63,9 @@ scoutIQ/
 │   ├── ui_helper.py             Reusable UI components (profile builder, tooltips)
 │   ├── ui_constants.py          All UI constants and theme values
 │   ├── data_handler.py          Dataset loading, search, filter, pagination, update
+│   ├── watchlist_manager.py     Watchlist persistence and management
+│   ├── image_handler.py         Player profile picture caching and loading
+│   ├── compare.py               Player comparison tool
 │   ├── squad_selecting.py       Formation templates, slot assignment, randomization
 │   ├── squad_loader.py          JSON squad file parsing and validation
 │   ├── squad_rating.py          Position-weighted scoring and star rating engine
@@ -74,6 +77,9 @@ scoutIQ/
 │   ├── position_weights.json    Per-position attribute weight configuration
 │   ├── example_squad_input.json Example saved squad file
 │   └── watchlist.json           Persisted watchlist (auto-generated)
+│
+│
+├── image_cache/                 Image cache for player profile pictures
 └── icons/                       UI icon assets (PNG/ICO)
 ```
 
