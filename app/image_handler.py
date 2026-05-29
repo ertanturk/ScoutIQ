@@ -132,7 +132,7 @@ class ImageHandler:
             return None
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "ScoutIQ/1.0 Football Scout"})  # noqa: S310
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:  # noqa: S310 #nosec
                 return response.read()
         except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
             logger.warning("Network error fetching avatar from %s: %s", url, exc)
