@@ -205,3 +205,23 @@ Yiğit Ali Ergül, Ertan Tunç Türk
 
 - **Project Concept & Design:** Conceived the initial project idea, designed the overall application structure, and defined the business logic and tactical constraints used in the system.
 - **User Interface Development:** Engineered the primary desktop window architecture (`ui.py`), implemented the unified application theme configuration (`ui_constants.py`), and developed the reusable UI helper elements (`ui_helper.py`) such as profile builders and interactive tooltips.
+
+---
+
+## UI Previews
+
+### Main Features
+
+|             Tactical View              |            Player Search             |
+| :------------------------------------: | :----------------------------------: |
+| ![Tactical View](docs/tactic_view.png) | ![Search View](docs/search_view.png) |
+
+|            Player Profile            |               Watchlist View               |
+| :----------------------------------: | :----------------------------------------: |
+| ![Player View](docs/player_view.png) | ![Watchlist View](docs/watchlist_view.png) |
+
+### Comparison Tools
+
+|                Player Comparison                |               Team Comparison               |
+| :---------------------------------------------: | :-----------------------------------------: |
+| ![Player Compare](docs/player_compare_view.png) | ![Team Compare](docs/team_compare_view.png) |
